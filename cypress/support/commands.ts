@@ -59,17 +59,16 @@ Cypress.Commands.overwrite('visit', (originalFn, ...args) => {
     callbackSeen = true;
   });
 
-  return originalFn(...args).then(() => {
-    cy.wrap(null, { timeout: 30000 }).should(() => {
-      expect(consentShown || callbackSeen, 'Auth0 consent page or callback').to.eq(true);
-    });
-    cy.then(() => {
-      if (consentShown) {
-        cy.origin(auth0Domain(), () => {
-          cy.get('button[name=action][value=accept]', { timeout: 30000 }).click();
-        });
-      }
-    });
+  originalFn(...args);
+  cy.wrap(null, { timeout: 30000 }).should(() => {
+    expect(consentShown || callbackSeen, 'Auth0 consent page or callback').to.eq(true);
+  });
+  cy.then(() => {
+    if (consentShown) {
+      cy.origin(auth0Domain(), () => {
+        cy.get('button[name=action][value=accept]', { timeout: 30000 }).click();
+      });
+    }
   });
 });
 
