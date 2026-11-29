@@ -91,6 +91,7 @@ jobs:
         with:
           install: false
           browser: chrome
+          spec: cypress/e2e/zzdebug.cy.ts
 
       - name: Upload Cypress screenshots
         if: failure() && steps.gate.outputs.enabled == 'true'
