@@ -18,9 +18,11 @@ import CloseIcon from '@mui/icons-material/Close';
 import {
   useDownloadSnippet,
   useFormatSnippet,
+  useGetFileTypes,
   useGetSnippetById,
   useShareSnippet,
   useUpdateSnippetById,
+  useUpdateSnippetFromFile,
 } from '../utils/queries.tsx';
 import { Bòx } from '../components/snippet-table/SnippetBox.tsx';
 import {
@@ -32,10 +34,12 @@ import {
   Save,
   Share,
   StopRounded,
+  Upload,
 } from '@mui/icons-material';
 import { ShareSnippetModal } from '../components/snippet-detail/ShareSnippetModal.tsx';
 import { TestSnippetModal } from '../components/snippet-test/TestSnippetModal.tsx';
-import { Snippet } from '../utils/snippet.ts';
+import { Snippet, validateUpdateFile } from '../utils/snippet.ts';
+import { useSnackbarContext } from '../contexts/snackbarContext.tsx';
 import { ExecutionStatus, SnippetExecution, SnippetExecutionHandle } from './SnippetExecution.tsx';
 import ReadMoreIcon from '@mui/icons-material/ReadMore';
 import { queryClient } from '../App.tsx';
@@ -121,6 +125,32 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
     },
   });
   const canManage = isOwner(snippet);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { createSnackbar } = useSnackbarContext();
+  const { data: fileTypes } = useGetFileTypes();
+  const { mutateAsync: updateFromFile, isLoading: isUploadLoading } = useUpdateSnippetFromFile();
+
+  const handleUploadFile = async (target: HTMLInputElement) => {
+    const file = target.files?.[0];
+    target.value = '';
+    if (!file || !snippet) return;
+    setUpdateErrors([]);
+    setUpdateErrorMessage(null);
+    setUpdateSuccess(false);
+    const invalid = validateUpdateFile(fileTypes ?? [], file.name, snippet.language);
+    if (invalid) {
+      createSnackbar('error', invalid);
+      return;
+    }
+    try {
+      await updateFromFile({ id, file });
+      createSnackbar('success', 'Snippet updated from file');
+    } catch (err: unknown) {
+      const info = toErrorInfo(err, 'Failed to update snippet from file');
+      setUpdateErrorMessage(info.message);
+      setUpdateErrors(info.details);
+    }
+  };
 
   const handleSave = async () => {
     setUpdateErrors([]);
@@ -231,6 +261,25 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
                 <ReadMoreIcon />
               </IconButton>
             </Tooltip>
+            {canManage && (
+              <Tooltip title={'Update from file'}>
+                <IconButton
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploadLoading || !snippet}
+                >
+                  {isUploadLoading ? <CircularProgress size={20} /> : <Upload />}
+                </IconButton>
+              </Tooltip>
+            )}
+            {canManage && (
+              <input
+                ref={fileInputRef}
+                data-testid="update-file-input"
+                type="file"
+                hidden
+                onChange={(e) => handleUploadFile(e.target)}
+              />
+            )}
             <Tooltip title={'Save changes'}>
               <IconButton
                 color={'primary'}

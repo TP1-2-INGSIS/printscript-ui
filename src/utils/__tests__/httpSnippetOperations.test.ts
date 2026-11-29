@@ -304,6 +304,80 @@ describe('HttpSnippetOperations - Phase 1: CRUD Operations', () => {
     expect(updated.content).toBe('println("updated content");');
   });
 
+  it('updateSnippetFromFile sends a FormData PUT /snippets/{id}/upload with the bearer token', async () => {
+    // jsdom's FormData is not the one undici (Node fetch) serializes, so the request is
+    // inspected at the fetch boundary instead of through msw.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'snippet-1',
+          name: 'Print Hello',
+          language: 'printscript',
+          version: '1.1',
+          content: 'println("from file");',
+          ownerId: 'user-ana',
+          role: 'OWNER',
+          lintStatus: 'PENDING',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const file = new File(['println("from file");'], 'new.prs', { type: 'text/plain' });
+    // Own provider: afterEach's restoreAllMocks resets the shared one.
+    const ops = new HttpSnippetOperations(BASE_URL, async () => FAKE_TOKEN);
+    const updated = await ops.updateSnippetFromFile('snippet-1', file);
+
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const headers = init.headers as Headers;
+    expect(url).toBe(`${BASE_URL}/snippets/snippet-1/upload`);
+    expect(init.method).toBe('PUT');
+    expect(headers.get('Authorization')).toBe(`Bearer ${FAKE_TOKEN}`);
+    // The browser must set multipart/form-data with its boundary.
+    expect(headers.has('Content-Type')).toBe(false);
+    const form = init.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect([...form.keys()]).toEqual(['file']);
+    const sent = form.get('file') as File;
+    expect(sent.name).toBe('new.prs');
+    expect(await sent.text()).toBe('println("from file");');
+    expect(updated.content).toBe('println("from file");');
+    expect(updated.compliance).toBe('pending');
+  });
+
+  it('updateSnippetFromFile surfaces 422 validation details', async () => {
+    server.use(
+      http.put(`${BASE_URL}/snippets/snippet-1/upload`, () =>
+        HttpResponse.json(
+          {
+            error: 'INVALID_SNIPPET',
+            message: 'Snippet is not valid',
+            details: [{ rule: 'syntax', message: 'Unexpected token', line: 2, column: 4 }],
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+
+    const file = new File(['bad'], 'bad.prs');
+    await expect(operations.updateSnippetFromFile('snippet-1', file)).rejects.toMatchObject({
+      status: 422,
+      message: 'Snippet is not valid',
+      details: [{ rule: 'syntax', message: 'Unexpected token', line: 2, column: 4 }],
+    });
+  });
+
+  it('updateSnippetFromFile reports 403 for non-owners', async () => {
+    server.use(
+      http.put(`${BASE_URL}/snippets/snippet-1/upload`, () =>
+        HttpResponse.json({ error: 'FORBIDDEN', message: 'Forbidden' }, { status: 403 }),
+      ),
+    );
+    await expect(
+      operations.updateSnippetFromFile('snippet-1', new File(['x'], 'a.prs')),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
   it('deleteSnippet sends DELETE /snippets/{id} and returns id', async () => {
     let deleted = false;
 

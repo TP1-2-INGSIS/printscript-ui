@@ -2,7 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from 'react-query';
 import React from 'react';
-import { useGetSnippets, useGetSnippetById, useGetTestCases } from '../queries';
+import {
+  useGetSnippets,
+  useGetSnippetById,
+  useGetTestCases,
+  useUpdateSnippetFromFile,
+} from '../queries';
 import { HttpSnippetOperations } from '../httpSnippetOperations';
 import { PENDING_REFRESH_MS, pendingRefetchIntervalUnlessError } from '../pendingRefresh';
 import { Snippet } from '../snippet';
@@ -102,5 +107,53 @@ describe('pending polling', () => {
     expect(
       pendingRefetchIntervalUnlessError([snip('pending')], { state: { status: 'success' } }),
     ).toBe(PENDING_REFRESH_MS);
+  });
+});
+
+describe('useUpdateSnippetFromFile', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('uploads the file and invalidates the snippet, the list and its tests', async () => {
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const spy = vi
+      .spyOn(HttpSnippetOperations.prototype, 'updateSnippetFromFile')
+      .mockResolvedValue({ id: 's1' } as Snippet);
+    const file = new File(['println(1);'], 'a.prs');
+    const { result } = renderHook(() => useUpdateSnippetFromFile(), {
+      wrapper: wrapperFor(client),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ id: 's1', file });
+    });
+
+    expect(spy).toHaveBeenCalledWith('s1', file);
+    expect(invalidate).toHaveBeenCalledWith(['snippet', 's1']);
+    expect(invalidate).toHaveBeenCalledWith(['testCases', 's1']);
+    expect(invalidate).toHaveBeenCalledWith('listSnippets');
+    client.clear();
+  });
+
+  it('does not invalidate when the upload fails', async () => {
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    vi.spyOn(HttpSnippetOperations.prototype, 'updateSnippetFromFile').mockRejectedValue(
+      new Error('boom'),
+    );
+    const { result } = renderHook(() => useUpdateSnippetFromFile(), {
+      wrapper: wrapperFor(client),
+    });
+
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ id: 's1', file: new File(['x'], 'a.prs') }),
+      ).rejects.toThrow('boom');
+    });
+
+    expect(invalidate).not.toHaveBeenCalled();
+    client.clear();
   });
 });

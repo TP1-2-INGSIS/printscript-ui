@@ -1,4 +1,4 @@
-import { useMutation, UseMutationResult, useQuery } from 'react-query';
+import { useMutation, UseMutationResult, useQuery, useQueryClient } from 'react-query';
 import { CreateSnippet, PaginatedSnippets, Snippet, UpdateSnippet } from './snippet.ts';
 import {
   FormatSnippetParams,
@@ -89,6 +89,27 @@ export const useUpdateSnippetById = ({
     ({ id, updateSnippet }) => snippetOperations.updateSnippetById(id, updateSnippet),
     {
       onSuccess,
+    },
+  );
+};
+
+export const useUpdateSnippetFromFile = (): UseMutationResult<
+  Snippet,
+  Error,
+  { id: string; file: File }
+> => {
+  const snippetOperations = useSnippetsOperations();
+  const queryClient = useQueryClient();
+
+  return useMutation<Snippet, Error, { id: string; file: File }>(
+    ({ id, file }) => snippetOperations.updateSnippetFromFile(id, file),
+    {
+      onSuccess: (_data, { id }) => {
+        queryClient.invalidateQueries(['snippet', id]);
+        queryClient.invalidateQueries('listSnippets');
+        // Content change: the tests run again in the background (PENDING).
+        queryClient.invalidateQueries(['testCases', id]);
+      },
     },
   );
 };
