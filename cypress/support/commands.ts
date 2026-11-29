@@ -49,9 +49,16 @@ Cypress.Commands.add('login', (username?: string, password?: string) => {
     {
       cacheAcrossSpecs: true,
       validate: () => {
-        // A valid session lands on the authenticated app instead of the Auth0 login page.
-        cy.visit('/');
-        cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
+        // The Auth0 SDK keeps the tokens in memory, so what survives between specs is the Auth0
+        // session (SSO) cookie of the tenant: the app silently re-authenticates with it when
+        // visited. Checking the cookie avoids navigating (and racing the redirect round trip).
+        const host = new URL(auth0Domain()).hostname;
+        cy.getAllCookies().then((cookies) => {
+          expect(
+            cookies.some((c) => host.endsWith(c.domain.replace(/^[.]/, ''))),
+            'Auth0 session cookie',
+          ).to.eq(true);
+        });
       },
     },
   );

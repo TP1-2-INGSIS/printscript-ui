@@ -10,6 +10,9 @@ export default defineConfig({
   viewportWidth: 1440,
   viewportHeight: 900,
   defaultCommandTimeout: 8000,
+  // Visiting the app re-authenticates through an Auth0 SSO redirect round trip.
+  requestTimeout: 20000,
+  pageLoadTimeout: 60000,
   e2e: {
     setupNodeEvents(_, config) {
       // CYPRESS_* variables are already in config.env (without the prefix); keep them on top.
