@@ -49,13 +49,39 @@ To use this UI in production you should use an optimized and static version, thi
 npm run build
 ```
 
-## Cypress
+## End-to-end tests (Cypress)
 
-To start cypress, make sure that the UI is running and enter:
+The specs in `cypress/e2e` cover the main flows (home and filters, add/edit/delete snippets, share, lint/format rules, test cases, interactive execution and test runs over WebSocket, read-only shared snippets).
+
+- **Backend**: always stubbed with `cy.intercept` (see `cypress/support/backend.ts`), so no backend is needed. The app must be built/served with an absolute `VITE_BACKEND_URL` (default `http://localhost:8080/api`); nothing has to listen there. Override it for the specs with `CYPRESS_BACKEND_URL` if you use another URL.
+- **WebSockets** (`/snippets/{id}/run` and `/snippets/{id}/tests/{id}/run`) cannot be intercepted by `cy.intercept`; the specs replace `window.WebSocket` with a fake (`cypress/support/fakeWebSocket.ts`) that replays the protocol frames.
+- **Auth**: the real Auth0 Universal Login flow is used (`cy.login()` in `cypress/support/commands.ts`, built on `cy.session` + `cy.origin`). There is no auth bypass in the application code, so a **dedicated Auth0 test user** (a database-connection user without MFA, in the tenant used by `VITE_AUTH0_CLIENT_ID`) is required.
+
+### Required configuration
+
+| Variable                                                           | Purpose                                |
+| ------------------------------------------------------------------ | -------------------------------------- |
+| `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, `VITE_AUTH0_AUDIENCE` | Auth0 SPA config the app is built with |
+| `CYPRESS_AUTH0_USERNAME`, `CYPRESS_AUTH0_PASSWORD`                 | Credentials of the Auth0 test user     |
+| `CYPRESS_AUTH0_DOMAIN` (optional)                                  | Defaults to `VITE_AUTH0_DOMAIN`        |
+
+The Auth0 application must allow `http://localhost:5173` as callback, logout and web origin (the same as local development).
+
+### Run locally
+
+Put the variables in your (git-ignored) `.env` (Cypress reads it through `dotenv`; the `CYPRESS_` prefix is optional there, e.g. `AUTH0_USERNAME`), then:
 
 ```bash
-npm run cypress
+npm run dev          # terminal 1, serves http://localhost:5173
+npm run cypress      # terminal 2, interactive runner
+npx cypress run      # or headless
 ```
+
+To type-check the specs: `npx tsc -p cypress`.
+
+### CI
+
+The `e2e` job in `.github/workflows/ci.yaml` builds the app, serves it with `vite preview` on port 5173 and runs Cypress headless (Chrome). Screenshots and videos are uploaded as artifacts when it fails. It needs the repository (or organization) secrets `CYPRESS_AUTH0_USERNAME`, `CYPRESS_AUTH0_PASSWORD`, `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` and `VITE_AUTH0_AUDIENCE`; when any of them is missing (e.g. PRs from forks) the job is skipped with a `::notice::` instead of failing.
 
 ## Enable Auth0
 

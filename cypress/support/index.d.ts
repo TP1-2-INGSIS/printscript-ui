@@ -1,9 +1,10 @@
 declare namespace Cypress {
   interface Chainable {
     /**
-     * Custom command to log in using Auth0.
-     * @example cy.loginToAuth0('username', 'password')
+     * Logs in through the real Auth0 Universal Login page (cy.origin) and caches the session.
+     * Defaults to the CYPRESS_AUTH0_USERNAME / CYPRESS_AUTH0_PASSWORD env vars.
+     * @example cy.login()
      */
-    loginToAuth0(username: string, password: string): Chainable<void>;
+    login(username?: string, password?: string): Chainable<void>;
   }
 }
