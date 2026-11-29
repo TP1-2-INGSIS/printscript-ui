@@ -28,6 +28,69 @@ jobs:
       - run: npm run test:coverage
       - run: npm run build
 
+  e2e:
+    name: E2E (Cypress)
+    runs-on: ubuntu-latest
+    env:
+      CYPRESS_AUTH0_USERNAME: ${{ secrets.CYPRESS_AUTH0_USERNAME }}
+      CYPRESS_AUTH0_PASSWORD: ${{ secrets.CYPRESS_AUTH0_PASSWORD }}
+      VITE_AUTH0_DOMAIN: ${{ secrets.VITE_AUTH0_DOMAIN }}
+      VITE_AUTH0_CLIENT_ID: ${{ secrets.VITE_AUTH0_CLIENT_ID }}
+      VITE_AUTH0_AUDIENCE: ${{ secrets.VITE_AUTH0_AUDIENCE }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check e2e secrets
+        id: gate
+        run: |
+          missing=""
+          for name in CYPRESS_AUTH0_USERNAME CYPRESS_AUTH0_PASSWORD VITE_AUTH0_DOMAIN VITE_AUTH0_CLIENT_ID VITE_AUTH0_AUDIENCE; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::E2E secrets not set (missing:$missing), skipping Cypress e2e tests"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Use Node.js
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+
+      # The backend is fully stubbed with cy.intercept (nothing listens on :8080); only the
+      # Auth0 login is real. The app is served on :5173, the callback origin used for local dev.
+      - name: Run Cypress
+        if: steps.gate.outputs.enabled == 'true'
+        uses: cypress-io/github-action@6c143abc292aa835d827652c2ea025d098311070 # v6.10.1
+        env:
+          VITE_BACKEND_URL: http://localhost:8080/api
+          FRONTEND_URL: http://localhost:5173
+        with:
+          build: npm run build
+          start: npm run preview -- --host localhost --port 5173 --strictPort
+          wait-on: 'http://localhost:5173'
+          wait-on-timeout: 120
+          browser: chrome
+
+      - name: Upload Cypress screenshots
+        if: failure() && steps.gate.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-screenshots
+          path: cypress/screenshots
+          if-no-files-found: ignore
+
+      - name: Upload Cypress videos
+        if: failure() && steps.gate.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-videos
+          path: cypress/videos
+          if-no-files-found: ignore
+
   docker:
     name: Build & Publish Docker Image
     runs-on: ubuntu-latest
