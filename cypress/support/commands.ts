@@ -60,8 +60,35 @@ Cypress.Commands.overwrite('visit', (originalFn, ...args) => {
   });
 
   originalFn(...args);
-  cy.wrap(null, { timeout: 30000 }).should(() => {
-    expect(consentShown || callbackSeen, 'Auth0 consent page or callback').to.eq(true);
+  cy.wait(15000);
+  cy.then(() => {
+    if (!consentShown && !callbackSeen) {
+      cy.origin(auth0Domain(), () => {
+        cy.get('body').then(($b) => {
+          const els = Array.from($b.find('input,button'))
+            .map(
+              (e) =>
+                e.tagName +
+                '#' +
+                e.id +
+                '[' +
+                e.getAttribute('name') +
+                '=' +
+                e.getAttribute('value') +
+                ']',
+            )
+            .join(' ');
+          throw new Error(
+            'DEBUG path=' +
+              location.pathname +
+              ' text=' +
+              $b.text().replace(/\s+/g, ' ').slice(0, 200) +
+              ' els=' +
+              els,
+          );
+        });
+      });
+    }
   });
   cy.then(() => {
     if (consentShown) {
