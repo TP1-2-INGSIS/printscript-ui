@@ -55,7 +55,7 @@ Cypress.Commands.overwrite('visit', (originalFn, ...args) => {
   cy.intercept({ method: 'GET', pathname: '/u/consent' }, () => {
     consentShown = true;
   });
-  cy.intercept({ method: 'GET', hostname: 'localhost', query: { code: /.+/ } }, () => {
+  cy.intercept({ method: 'GET', url: /^https?:\/\/localhost(:\d+)?\/\?(.*&)?code=/ }, () => {
     callbackSeen = true;
   });
 
