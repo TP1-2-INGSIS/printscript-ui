@@ -32,18 +32,24 @@ const loginViaAuth0Ui = (username: string, password: string) => {
 
   // Back in the app (callback handled by the Auth0 SDK): the navbar shows the logout button.
   cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
-
-  grantConsentIfAsked();
 };
 
 /**
- * The Auth0 SDK keeps its tokens in memory, so every spec re-authenticates through the Auth0
- * session cookie (SSO). Tenants whose API does not skip user consent show an "Authorize App"
- * page on that silent round trip: accept it once here so it is stored as a grant and never
- * shown again. The consent page and the callback are both observed on the network because
- * the page itself cannot be queried while it moves between origins.
+ * The Auth0 SDK keeps its tokens in memory, so every page load re-authenticates through the
+ * Auth0 session cookie (SSO) restored by cy.session. For `localhost` redirect URIs Auth0 never
+ * skips (nor remembers) the consent of the API, so that silent round trip lands on an
+ * "Authorize App" page that has to be accepted. The consent page and the callback are both
+ * observed on the network because the page cannot be queried while it moves between origins.
  */
-const grantConsentIfAsked = () => {
+let sessionActive = false;
+Cypress.on('test:before:run', () => {
+  sessionActive = false;
+});
+
+Cypress.Commands.overwrite('visit', (originalFn, ...args) => {
+  if (!sessionActive) {
+    return originalFn(...args);
+  }
   let consentShown = false;
   let callbackSeen = false;
   cy.intercept({ method: 'GET', pathname: '/u/consent' }, () => {
@@ -53,20 +59,19 @@ const grantConsentIfAsked = () => {
     callbackSeen = true;
   });
 
-  cy.visit('/');
-  cy.wrap(null, { timeout: 30000 }).should(() => {
-    expect(consentShown || callbackSeen, 'consent page or callback').to.eq(true);
+  return originalFn(...args).then(() => {
+    cy.wrap(null, { timeout: 30000 }).should(() => {
+      expect(consentShown || callbackSeen, 'Auth0 consent page or callback').to.eq(true);
+    });
+    cy.then(() => {
+      if (consentShown) {
+        cy.origin(auth0Domain(), () => {
+          cy.get('button[name=action][value=accept]', { timeout: 30000 }).click();
+        });
+      }
+    });
   });
-  cy.then(() => {
-    throw new Error(`DBG consent=${consentShown} cb=${callbackSeen}`);
-    if (consentShown) {
-      cy.origin(auth0Domain(), () => {
-        cy.get('button[name=action][value=accept]', { timeout: 30000 }).click();
-      });
-    }
-  });
-  cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
-};
+});
 
 Cypress.Commands.add('login', (username?: string, password?: string) => {
   const user = username ?? Cypress.env('AUTH0_USERNAME');
@@ -96,4 +101,7 @@ Cypress.Commands.add('login', (username?: string, password?: string) => {
       },
     },
   );
+  cy.then(() => {
+    sessionActive = true;
+  });
 });
