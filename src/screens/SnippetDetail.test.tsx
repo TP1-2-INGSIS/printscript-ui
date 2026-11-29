@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SnippetDetail } from './SnippetDetail';
 import { Snippet } from '../utils/snippet';
+import { HttpError } from '../utils/httpSnippetOperations';
 
 vi.mock('../App.tsx', () => ({ queryClient: { invalidateQueries: vi.fn() } }));
 vi.mock('@auth0/auth0-react', () => ({
@@ -23,7 +24,13 @@ vi.mock('../components/snippet-detail/DeleteConfirmationModal.tsx', () => ({
 }));
 vi.mock('./SnippetExecution.tsx', () => ({ SnippetExecution: () => null }));
 
+const createSnackbar = vi.fn();
+vi.mock('../contexts/snackbarContext.tsx', () => ({
+  useSnackbarContext: () => ({ active: [], createSnackbar }),
+}));
+
 let current: Snippet | undefined;
+const uploadMock = vi.fn();
 vi.mock('../utils/queries.tsx', () => {
   const mutation = () => ({ mutateAsync: vi.fn(), mutate: vi.fn(), isLoading: false });
   return {
@@ -31,6 +38,13 @@ vi.mock('../utils/queries.tsx', () => {
     useShareSnippet: mutation,
     useFormatSnippet: mutation,
     useUpdateSnippetById: mutation,
+    useUpdateSnippetFromFile: () => ({ mutateAsync: uploadMock, isLoading: false }),
+    useGetFileTypes: () => ({
+      data: [
+        { language: 'printscript', extension: 'prs' },
+        { language: 'java', extension: 'java' },
+      ],
+    }),
     useDownloadSnippet: mutation,
   };
 });
@@ -73,5 +87,57 @@ describe('SnippetDetail role gating', () => {
     const save = screen.getByTestId('SaveIcon').closest('button') as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     expect(screen.getByRole('textbox').hasAttribute('readonly')).toBe(true);
+    expect(screen.queryByLabelText('Update from file')).toBeNull();
+    expect(screen.queryByTestId('update-file-input')).toBeNull();
+  });
+});
+
+describe('SnippetDetail update from file', () => {
+  const pick = (file: File) => {
+    render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('update-file-input'), { target: { files: [file] } });
+  };
+
+  beforeEach(() => {
+    current = snippetWith('OWNER');
+    createSnackbar.mockReset();
+    uploadMock.mockReset();
+  });
+
+  it('offers the action to the owner', () => {
+    render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(screen.getByLabelText('Update from file')).toBeTruthy();
+  });
+
+  it('uploads a file with a matching language and notifies success', async () => {
+    uploadMock.mockResolvedValue({});
+    const file = new File(['println(2);'], 'new.prs');
+    pick(file);
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledWith({ id: 's1', file }));
+    await waitFor(() => expect(createSnackbar).toHaveBeenCalledWith('success', expect.any(String)));
+  });
+
+  it('rejects an unsupported extension without calling the backend', () => {
+    pick(new File(['x'], 'notes.xyz'));
+    expect(uploadMock).not.toHaveBeenCalled();
+    expect(createSnackbar).toHaveBeenCalledWith('error', 'File type xyz not supported');
+  });
+
+  it('rejects a file whose language differs from the snippet language', () => {
+    pick(new File(['class A {}'], 'A.java'));
+    expect(uploadMock).not.toHaveBeenCalled();
+    expect(createSnackbar).toHaveBeenCalledWith('error', expect.stringContaining('does not match'));
+  });
+
+  it('shows the 422 validation errors with line and column', async () => {
+    uploadMock.mockRejectedValue(
+      new HttpError(422, 'Snippet is not valid', 'INVALID_SNIPPET', [
+        { rule: 'syntax', message: 'Unexpected token', line: 3, column: 7 },
+      ]),
+    );
+    pick(new File(['bad'], 'bad.prs'));
+    expect(await screen.findByText('Snippet is not valid')).toBeTruthy();
+    expect(screen.getByText(/Line 3, Col 7: Unexpected token/)).toBeTruthy();
+    expect(createSnackbar).not.toHaveBeenCalled();
   });
 });

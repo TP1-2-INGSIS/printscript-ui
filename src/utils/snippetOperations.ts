@@ -33,6 +33,8 @@ export interface SnippetOperations {
 
   updateSnippetById(id: string, updateSnippet: UpdateSnippet): Promise<Snippet>;
 
+  updateSnippetFromFile(id: string, file: File): Promise<Snippet>;
+
   getUserFriends(name?: string, page?: number, pageSize?: number): Promise<PaginatedUsers>;
 
   shareSnippet(snippetId: string, userId: string): Promise<Snippet>;

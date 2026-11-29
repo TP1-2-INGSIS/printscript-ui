@@ -277,7 +277,8 @@ export class HttpSnippetOperations implements SnippetOperations {
       }
     }
 
-    if (options.body && !headers.has('Content-Type')) {
+    // FormData: the browser sets multipart/form-data with its boundary; never force a Content-Type.
+    if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
 
@@ -447,6 +448,22 @@ export class HttpSnippetOperations implements SnippetOperations {
       {
         method: 'PUT',
         body: JSON.stringify(payload),
+      },
+      BackendSnippetDetailSchema,
+    );
+
+    return mapDetailToSnippet(detail);
+  }
+
+  async updateSnippetFromFile(id: string, file: File): Promise<Snippet> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+
+    const detail = await this.request<BackendSnippetDetail>(
+      `/snippets/${id}/upload`,
+      {
+        method: 'PUT',
+        body: form,
       },
       BackendSnippetDetailSchema,
     );
