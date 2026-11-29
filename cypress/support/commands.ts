@@ -32,6 +32,39 @@ const loginViaAuth0Ui = (username: string, password: string) => {
 
   // Back in the app (callback handled by the Auth0 SDK): the navbar shows the logout button.
   cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
+
+  grantConsentIfAsked();
+};
+
+/**
+ * The Auth0 SDK keeps its tokens in memory, so every spec re-authenticates through the Auth0
+ * session cookie (SSO). Tenants whose API does not skip user consent show an "Authorize App"
+ * page on that silent round trip: accept it once here so it is stored as a grant and never
+ * shown again. The consent page and the callback are both observed on the network because
+ * the page itself cannot be queried while it moves between origins.
+ */
+const grantConsentIfAsked = () => {
+  let consentShown = false;
+  let callbackSeen = false;
+  cy.intercept({ method: 'GET', pathname: '/u/consent' }, () => {
+    consentShown = true;
+  });
+  cy.intercept({ method: 'GET', hostname: 'localhost', query: { code: /.+/ } }, () => {
+    callbackSeen = true;
+  });
+
+  cy.visit('/');
+  cy.wrap(null, { timeout: 30000 }).should(() => {
+    expect(consentShown || callbackSeen, 'consent page or callback').to.eq(true);
+  });
+  cy.then(() => {
+    if (consentShown) {
+      cy.origin(auth0Domain(), () => {
+        cy.get('button[name=action][value=accept]', { timeout: 30000 }).click();
+      });
+    }
+  });
+  cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
 };
 
 Cypress.Commands.add('login', (username?: string, password?: string) => {
