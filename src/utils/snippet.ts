@@ -17,6 +17,7 @@ export type CreateSnippetWithLang = CreateSnippet & { language: string };
 export type UpdateSnippet = {
   content?: string;
   name?: string;
+  language?: string;
   description?: string | null;
   version?: string;
 };
@@ -32,6 +33,7 @@ export type Snippet = CreateSnippet & {
   id: string;
   description?: string | null;
   version?: string;
+  role?: string;
   lintViolations?: LintViolation[];
 } & SnippetStatus;
 

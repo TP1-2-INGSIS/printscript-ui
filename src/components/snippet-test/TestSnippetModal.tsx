@@ -4,15 +4,22 @@ import { SyntheticEvent, useState } from 'react';
 import { AddRounded } from '@mui/icons-material';
 import { useGetTestCases, usePostTestCase, useRemoveTestCase } from '../../utils/queries.tsx';
 import { TabPanel } from './TabPanel.tsx';
+import { TestStatusChip } from './TestStatusChip.tsx';
 import { queryClient } from '../../App.tsx';
 
 type TestSnippetModalProps = {
   open: boolean;
+  readOnly?: boolean;
   onClose: () => void;
   snippetId?: string;
 };
 
-export const TestSnippetModal = ({ open, onClose, snippetId }: TestSnippetModalProps) => {
+export const TestSnippetModal = ({
+  open,
+  onClose,
+  snippetId,
+  readOnly = false,
+}: TestSnippetModalProps) => {
   const [value, setValue] = useState(0);
 
   const { data: testCases } = useGetTestCases(snippetId);
@@ -28,6 +35,8 @@ export const TestSnippetModal = ({ open, onClose, snippetId }: TestSnippetModalP
       queryClient.invalidateQueries('testCases');
     },
   });
+
+  const refreshTests = () => queryClient.invalidateQueries(['testCases', snippetId]);
 
   const handleChange = (_: SyntheticEvent, newValue: number) => {
     setValue(newValue);
@@ -47,11 +56,21 @@ export const TestSnippetModal = ({ open, onClose, snippetId }: TestSnippetModalP
           sx={{ borderRight: 1, borderColor: 'divider' }}
         >
           {testCases?.map((testCase, index) => (
-            <Tab key={testCase.id || index} label={testCase.name} />
+            <Tab
+              key={testCase.id || index}
+              label={
+                <Box display="flex" alignItems="center" gap={1}>
+                  {testCase.name}
+                  <TestStatusChip status={testCase.lastStatus} />
+                </Box>
+              }
+            />
           ))}
-          <IconButton disableRipple onClick={() => setValue(testCases?.length ?? 0)}>
-            <AddRounded />
-          </IconButton>
+          {!readOnly && (
+            <IconButton disableRipple onClick={() => setValue(testCases?.length ?? 0)}>
+              <AddRounded />
+            </IconButton>
+          )}
         </Tabs>
         {testCases?.map((testCase, index) => (
           <TabPanel
@@ -60,20 +79,24 @@ export const TestSnippetModal = ({ open, onClose, snippetId }: TestSnippetModalP
             value={value}
             test={testCase}
             snippetId={snippetId}
+            readOnly={readOnly}
+            onTestFinished={refreshTests}
             setTestCase={(tc) => postTestCase({ testCase: tc, snippetId })}
             removeTestCase={(id) => removeTestCase({ id, snippetId })}
           />
         ))}
-        <TabPanel
-          key="new-test-case"
-          index={testCases?.length ?? 0}
-          value={value}
-          snippetId={snippetId}
-          setTestCase={(tc) => {
-            postTestCase({ testCase: tc, snippetId });
-            setValue(0);
-          }}
-        />
+        {!readOnly && (
+          <TabPanel
+            key="new-test-case"
+            index={testCases?.length ?? 0}
+            value={value}
+            snippetId={snippetId}
+            setTestCase={(tc) => {
+              postTestCase({ testCase: tc, snippetId });
+              setValue(0);
+            }}
+          />
+        )}
       </Box>
     </ModalWrapper>
   );

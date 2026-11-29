@@ -12,7 +12,10 @@ import { useMemo } from 'react';
 import { TestCase } from '../types/TestCase.ts';
 import { FileType } from '../types/FileType.ts';
 import { Rule } from '../types/Rule.ts';
-import { pendingRefetchIntervalUnlessError } from './pendingRefresh.ts';
+import {
+  pendingRefetchIntervalUnlessError,
+  pendingTestsRefetchInterval,
+} from './pendingRefresh.ts';
 import { useAuth0 } from '@auth0/auth0-react';
 
 export type TokenProvider = () => Promise<string>;
@@ -120,7 +123,7 @@ export const useGetTestCases = (snippetId?: string) => {
   return useQuery<TestCase[] | undefined, Error>(
     ['testCases', snippetId],
     () => snippetOperations.getTestCases(snippetId),
-    {},
+    { refetchInterval: (data, query) => pendingTestsRefetchInterval(data, query) },
   );
 };
 

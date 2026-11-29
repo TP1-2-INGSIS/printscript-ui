@@ -20,6 +20,7 @@ describe('Add snippet tests', () => {
     cy.get('.css-9jay18 > .MuiButton-root').click();
     cy.get('.MuiList-root > [tabindex="0"]').click();
     cy.get('#name').type('Some snippet name');
+    cy.get('#description').type('Some snippet description');
     cy.get('#demo-simple-select').click();
     cy.get('[data-testid="menu-option-printscript"]').click();
 
@@ -46,6 +47,7 @@ describe('Add snippet tests', () => {
       force: true,
     });
 
+    cy.get('#description').type('Snippet uploaded from a file');
     cy.get('[data-testid="SaveIcon"]').click();
 
     cy.wait('@postRequest').its('response.statusCode').should('eq', 200);

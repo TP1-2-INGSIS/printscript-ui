@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from 'react-query';
 import React from 'react';
-import { useGetSnippets, useGetSnippetById } from '../queries';
+import { useGetSnippets, useGetSnippetById, useGetTestCases } from '../queries';
 import { HttpSnippetOperations } from '../httpSnippetOperations';
 import { PENDING_REFRESH_MS, pendingRefetchIntervalUnlessError } from '../pendingRefresh';
 import { Snippet } from '../snippet';
@@ -76,6 +76,21 @@ describe('pending polling', () => {
     await flush(0);
     await flush(PENDING_REFRESH_MS);
     expect(spy).toHaveBeenCalledTimes(2);
+    await flush(PENDING_REFRESH_MS * 3);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('test list polls while a test is PENDING and stops afterwards', async () => {
+    const spy = vi
+      .spyOn(HttpSnippetOperations.prototype, 'getTestCases')
+      .mockResolvedValueOnce([{ id: 't', name: 't', lastStatus: 'PENDING' }])
+      .mockResolvedValue([{ id: 't', name: 't', lastStatus: 'PASSED' }]);
+    const { result } = renderHook(() => useGetTestCases('1'), { wrapper: wrapperFor(client) });
+    await flush(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+    await flush(PENDING_REFRESH_MS);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(result.current.data?.[0].lastStatus).toBe('PASSED');
     await flush(PENDING_REFRESH_MS * 3);
     expect(spy).toHaveBeenCalledTimes(2);
   });

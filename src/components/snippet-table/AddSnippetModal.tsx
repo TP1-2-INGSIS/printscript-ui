@@ -4,6 +4,7 @@ import {
   Button,
   capitalize,
   CircularProgress,
+  FormHelperText,
   Input,
   InputLabel,
   MenuItem,
@@ -23,7 +24,9 @@ import { CreateSnippet, CreateSnippetWithLang } from '../../utils/snippet.ts';
 import { ModalWrapper } from '../common/ModalWrapper.tsx';
 import { useCreateSnippet, useGetFileTypes } from '../../utils/queries.tsx';
 import { queryClient } from '../../App.tsx';
-import { ErrorDetail, HttpError } from '../../utils/httpSnippetOperations.ts';
+import { ErrorDetail } from '../../utils/httpSnippetOperations.ts';
+import { validateDescription } from '../../utils/validation.ts';
+import { toErrorInfo } from '../../utils/errors.ts';
 
 export const AddSnippetModal = ({
   open,
@@ -41,6 +44,7 @@ export const AddSnippetModal = ({
   const [version, setVersion] = useState(defaultSnippet?.version ?? '1.1');
   const [syntaxErrors, setSyntaxErrors] = useState<ErrorDetail[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [descriptionTouched, setDescriptionTouched] = useState(false);
 
   const { mutateAsync: createSnippet, isLoading: loadingSnippet } = useCreateSnippet({
     onSuccess: () => queryClient.invalidateQueries('listSnippets'),
@@ -53,12 +57,16 @@ export const AddSnippetModal = ({
       ? selectedFileType.versions
       : ['1.1', '1.0'];
 
+  const descriptionError = validateDescription(description);
+
   const handleCreateSnippet = async () => {
+    setDescriptionTouched(true);
+    if (descriptionError) return;
     setSyntaxErrors([]);
     setErrorMessage(null);
     const newSnippet: CreateSnippet = {
       name: snippetName,
-      description: description || undefined,
+      description: description.trim(),
       version: version || '1.1',
       content: code,
       language: language,
@@ -68,16 +76,9 @@ export const AddSnippetModal = ({
       await createSnippet(newSnippet);
       onClose();
     } catch (err: unknown) {
-      if (err instanceof HttpError) {
-        setErrorMessage(err.message);
-        if (err.details && err.details.length > 0) {
-          setSyntaxErrors(err.details);
-        }
-      } else if (err instanceof Error) {
-        setErrorMessage(err.message);
-      } else {
-        setErrorMessage('Failed to save snippet');
-      }
+      const info = toErrorInfo(err, 'Failed to save snippet');
+      setErrorMessage(info.message);
+      setSyntaxErrors(info.details);
     }
   };
 
@@ -91,6 +92,7 @@ export const AddSnippetModal = ({
     }
     setSyntaxErrors([]);
     setErrorMessage(null);
+    setDescriptionTouched(false);
   }, [defaultSnippet, open]);
 
   return (
@@ -106,7 +108,7 @@ export const AddSnippetModal = ({
             Add Snippet
           </Typography>
           <Button
-            disabled={!snippetName || !code || !language || loadingSnippet}
+            disabled={!snippetName || !code || !language || !!descriptionError || loadingSnippet}
             variant="contained"
             disableRipple
             sx={{ boxShadow: 0 }}
@@ -144,11 +146,16 @@ export const AddSnippetModal = ({
         <InputLabel htmlFor="description">Description</InputLabel>
         <Input
           onChange={(e) => setDescription(e.target.value)}
+          onBlur={() => setDescriptionTouched(true)}
           value={description}
           id="description"
-          placeholder="Brief snippet description (optional)"
+          error={descriptionTouched && !!descriptionError}
+          placeholder="Brief snippet description (required)"
           sx={{ width: '70%' }}
         />
+        {descriptionTouched && descriptionError && (
+          <FormHelperText error>{descriptionError}</FormHelperText>
+        )}
       </Box>
       <Box
         sx={{

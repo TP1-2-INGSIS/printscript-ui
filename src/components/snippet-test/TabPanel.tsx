@@ -11,7 +11,8 @@ import {
   Typography,
 } from '@mui/material';
 import { BugReport, Delete, Save } from '@mui/icons-material';
-import { useTestSnippet } from '../../utils/queries.tsx';
+import { useStreamingTestRun } from '../../utils/useTestRun.ts';
+import { TestStatusChip } from './TestStatusChip.tsx';
 
 type TabPanelProps = {
   index: number;
@@ -20,6 +21,8 @@ type TabPanelProps = {
   test?: TestCase;
   setTestCase: (test: Partial<TestCase>) => void;
   removeTestCase?: (testIndex: string) => void;
+  readOnly?: boolean;
+  onTestFinished?: () => void;
 };
 
 const OutputList = ({ lines }: { lines: string[] }) =>
@@ -40,10 +43,19 @@ export const TabPanel = ({
   test: initialTest,
   setTestCase,
   removeTestCase,
+  readOnly = false,
+  onTestFinished,
 }: TabPanelProps) => {
   const [testData, setTestData] = useState<Partial<TestCase> | undefined>(initialTest);
 
-  const { mutateAsync: testSnippet, data, isLoading: isTesting } = useTestSnippet();
+  const {
+    run: runTest,
+    status: runStatus,
+    output: liveOutput,
+    result: data,
+    error: runError,
+    isRunning: isTesting,
+  } = useStreamingTestRun(onTestFinished);
 
   useEffect(() => {
     setTestData(initialTest);
@@ -64,6 +76,7 @@ export const TabPanel = ({
             <TextField
               size="small"
               value={testData?.name ?? ''}
+              disabled={readOnly}
               onChange={(e) => setTestData({ ...testData, name: e.target.value })}
             />
           </Box>
@@ -75,6 +88,7 @@ export const TabPanel = ({
               id="tags-filled"
               freeSolo
               value={testData?.input ?? []}
+              disabled={readOnly}
               onChange={(_, value) => setTestData({ ...testData, input: value })}
               renderTags={(value: readonly string[], getTagProps) =>
                 value.map((option: string, index: number) => (
@@ -93,6 +107,7 @@ export const TabPanel = ({
               id="tags-filled"
               freeSolo
               value={testData?.output ?? []}
+              disabled={readOnly}
               onChange={(_, value) => setTestData({ ...testData, output: value })}
               renderTags={(value: readonly string[], getTagProps) =>
                 value.map((option: string, index: number) => (
@@ -104,7 +119,7 @@ export const TabPanel = ({
             />
           </Box>
           <Box display="flex" flexDirection="row" gap={1}>
-            {testData?.id && removeTestCase && (
+            {!readOnly && testData?.id && removeTestCase && (
               <Button
                 onClick={() => removeTestCase(testData?.id ?? '')}
                 variant={'outlined'}
@@ -114,30 +129,41 @@ export const TabPanel = ({
                 Remove
               </Button>
             )}
+            {!readOnly && (
+              <Button
+                disabled={!testData?.name}
+                onClick={() => setTestCase(testData ?? {})}
+                variant={'outlined'}
+                startIcon={<Save />}
+              >
+                Save
+              </Button>
+            )}
             <Button
-              disabled={!testData?.name}
-              onClick={() => setTestCase(testData ?? {})}
-              variant={'outlined'}
-              startIcon={<Save />}
-            >
-              Save
-            </Button>
-            <Button
-              disabled={isTesting}
-              onClick={() => testSnippet({ testCase: testData ?? {}, snippetId })}
+              disabled={isTesting || !testData?.id}
+              onClick={() => runTest(snippetId, testData?.id)}
               variant={'contained'}
               startIcon={isTesting ? <CircularProgress size={16} color="inherit" /> : <BugReport />}
               disableElevation
             >
               Test
             </Button>
-            {data && (
+            {data ? (
               <Chip
                 label={data.status === 'success' ? 'Pass' : 'Fail'}
                 color={data.status === 'success' ? 'success' : 'error'}
               />
+            ) : (
+              <TestStatusChip status={testData?.lastStatus} />
             )}
           </Box>
+          {runStatus !== 'idle' && (
+            <Box display="flex" flexDirection="column" gap={1} data-testid="test-live-output">
+              <Typography fontWeight="bold">Live output</Typography>
+              <OutputList lines={liveOutput} />
+            </Box>
+          )}
+          {runError && <Alert severity="error">{runError}</Alert>}
           {data && (
             <Box display="flex" flexDirection="column" gap={1} data-testid="test-result">
               {data.error && (

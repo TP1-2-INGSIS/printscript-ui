@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildExecutionUrl,
+  buildTestRunUrl,
   formatExecutionError,
   parseServerMessage,
   serializeClientMessage,
@@ -81,5 +82,16 @@ describe('client messages and error formatting', () => {
     );
     expect(formatExecutionError({ type: 'error', message: 'm', line: 1 })).toBe('m (line 1)');
     expect(formatExecutionError({ type: 'error', message: 'm' })).toBe('m');
+  });
+});
+
+describe('buildTestRunUrl', () => {
+  it('builds the test run channel url with the encoded token', () => {
+    expect(buildTestRunUrl('http://localhost:8080/api', 's1', 't 1', 'a b', http)).toBe(
+      'ws://localhost:8080/api/snippets/s1/tests/t%201/run?access_token=a%20b',
+    );
+    expect(buildTestRunUrl('/api', 's1', 't1', 'tok', https)).toBe(
+      'wss://app.example.com/api/snippets/s1/tests/t1/run?access_token=tok',
+    );
   });
 });

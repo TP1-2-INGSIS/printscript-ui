@@ -27,6 +27,7 @@ import {
   BugReport,
   Delete,
   Download,
+  Edit,
   PlayArrow,
   Save,
   Share,
@@ -39,7 +40,10 @@ import { ExecutionStatus, SnippetExecution, SnippetExecutionHandle } from './Sni
 import ReadMoreIcon from '@mui/icons-material/ReadMore';
 import { queryClient } from '../App.tsx';
 import { DeleteConfirmationModal } from '../components/snippet-detail/DeleteConfirmationModal.tsx';
-import { ErrorDetail, HttpError, triggerBlobDownload } from '../utils/httpSnippetOperations.ts';
+import { ErrorDetail, triggerBlobDownload } from '../utils/httpSnippetOperations.ts';
+import { EditSnippetDetailsModal } from '../components/snippet-detail/EditSnippetDetailsModal.tsx';
+import { isOwner } from '../utils/permissions.ts';
+import { toErrorInfo } from '../utils/errors.ts';
 
 type SnippetDetailProps = {
   id: string;
@@ -96,6 +100,7 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
   const [shareModalOppened, setShareModalOppened] = useState(false);
   const [deleteConfirmationModalOpen, setDeleteConfirmationModalOpen] = useState(false);
   const [testModalOpened, setTestModalOpened] = useState(false);
+  const [editDetailsOpened, setEditDetailsOpened] = useState(false);
 
   const [updateErrors, setUpdateErrors] = useState<ErrorDetail[]>([]);
   const [updateErrorMessage, setUpdateErrorMessage] = useState<string | null>(null);
@@ -111,8 +116,11 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
       setUpdateSuccess(true);
       queryClient.invalidateQueries(['snippet', id]);
       queryClient.invalidateQueries('listSnippets');
+      // Al cambiar el contenido, los tests quedan PENDING y corren en background.
+      queryClient.invalidateQueries(['testCases', id]);
     },
   });
+  const canManage = isOwner(snippet);
 
   const handleSave = async () => {
     setUpdateErrors([]);
@@ -121,16 +129,9 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
     try {
       await updateSnippet({ id, updateSnippet: { content: code } });
     } catch (err: unknown) {
-      if (err instanceof HttpError) {
-        setUpdateErrorMessage(err.message);
-        if (err.details && err.details.length > 0) {
-          setUpdateErrors(err.details);
-        }
-      } else if (err instanceof Error) {
-        setUpdateErrorMessage(err.message);
-      } else {
-        setUpdateErrorMessage('Failed to save snippet changes');
-      }
+      const info = toErrorInfo(err, 'Failed to save snippet changes');
+      setUpdateErrorMessage(info.message);
+      setUpdateErrors(info.details);
     }
   };
 
@@ -156,16 +157,9 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
       });
       setCode(formatted);
     } catch (err: unknown) {
-      if (err instanceof HttpError) {
-        setUpdateErrorMessage(err.message);
-        if (err.details && err.details.length > 0) {
-          setUpdateErrors(err.details);
-        }
-      } else if (err instanceof Error) {
-        setUpdateErrorMessage(err.message);
-      } else {
-        setUpdateErrorMessage('Failed to format snippet');
-      }
+      const info = toErrorInfo(err, 'Failed to format snippet');
+      setUpdateErrorMessage(info.message);
+      setUpdateErrors(info.details);
     }
   };
 
@@ -196,11 +190,20 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
             </Typography>
           )}
           <Box display="flex" flexDirection="row" gap="8px" padding="8px">
-            <Tooltip title={'Share'}>
-              <IconButton onClick={() => setShareModalOppened(true)}>
-                <Share />
-              </IconButton>
-            </Tooltip>
+            {canManage && (
+              <Tooltip title={'Share'}>
+                <IconButton onClick={() => setShareModalOppened(true)}>
+                  <Share />
+                </IconButton>
+              </Tooltip>
+            )}
+            {canManage && (
+              <Tooltip title={'Edit details'}>
+                <IconButton aria-label="Edit details" onClick={() => setEditDetailsOpened(true)}>
+                  <Edit />
+                </IconButton>
+              </Tooltip>
+            )}
             <Tooltip title={'Test'}>
               <IconButton onClick={() => setTestModalOpened(true)}>
                 <BugReport />
@@ -221,7 +224,10 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
             </Tooltip>
             {/* TODO: we can implement a live mode*/}
             <Tooltip title={'Format'}>
-              <IconButton onClick={handleFormat} disabled={isFormatLoading || !snippet}>
+              <IconButton
+                onClick={handleFormat}
+                disabled={isFormatLoading || !snippet || !canManage}
+              >
                 <ReadMoreIcon />
               </IconButton>
             </Tooltip>
@@ -229,16 +235,18 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
               <IconButton
                 color={'primary'}
                 onClick={handleSave}
-                disabled={isUpdateSnippetLoading || snippet?.content === code}
+                disabled={!canManage || isUpdateSnippetLoading || snippet?.content === code}
               >
                 {isUpdateSnippetLoading ? <CircularProgress size={20} /> : <Save />}
               </IconButton>
             </Tooltip>
-            <Tooltip title={'Delete'}>
-              <IconButton onClick={() => setDeleteConfirmationModalOpen(true)}>
-                <Delete color={'error'} />
-              </IconButton>
-            </Tooltip>
+            {canManage && (
+              <Tooltip title={'Delete'}>
+                <IconButton onClick={() => setDeleteConfirmationModalOpen(true)}>
+                  <Delete color={'error'} />
+                </IconButton>
+              </Tooltip>
+            )}
           </Box>
           {updateErrorMessage && (
             <Alert severity="error" sx={{ mb: 2 }}>
@@ -300,6 +308,7 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
                 value={code}
                 padding={10}
                 onValueChange={(code) => setCode(code)}
+                readOnly={!canManage}
                 highlight={(code) => highlight(code, languages.js, 'javascript')}
                 maxLength={1000}
                 style={{
@@ -330,6 +339,12 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
         open={testModalOpened}
         onClose={() => setTestModalOpened(false)}
         snippetId={snippet?.id}
+        readOnly={!canManage}
+      />
+      <EditSnippetDetailsModal
+        open={editDetailsOpened && canManage}
+        onClose={() => setEditDetailsOpened(false)}
+        snippet={snippet}
       />
       <DeleteConfirmationModal
         open={deleteConfirmationModalOpen}
