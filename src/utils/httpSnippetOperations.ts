@@ -12,6 +12,7 @@ import { TestCase } from '../types/TestCase';
 import { TestCaseResult } from './queries';
 import { FileType } from '../types/FileType';
 import { Rule } from '../types/Rule';
+import { parseTestStatus } from './pendingRefresh';
 
 export type TokenProvider = () => Promise<string>;
 
@@ -109,6 +110,14 @@ export const BackendTestRunResultSchema = z.object({
 
 export type BackendTestRunResult = z.infer<typeof BackendTestRunResultSchema>;
 
+const mapTestView = (view: BackendTestView): TestCase => ({
+  id: view.id,
+  name: view.name,
+  input: view.inputs,
+  output: view.expectedOutputs,
+  lastStatus: parseTestStatus(view.lastStatus),
+});
+
 const mapLintStatus = (status?: string): ComplianceEnum => {
   switch (status?.toUpperCase()) {
     case 'COMPLIANT':
@@ -134,6 +143,7 @@ const mapSummaryToSnippet = (summary: BackendSnippetSummary): Snippet => ({
   content: '',
   compliance: mapLintStatus(summary.lintStatus),
   author: summary.ownerId,
+  role: summary.role,
 });
 
 const mapDetailToSnippet = (detail: BackendSnippetDetail): Snippet => ({
@@ -146,6 +156,7 @@ const mapDetailToSnippet = (detail: BackendSnippetDetail): Snippet => ({
   content: detail.content ?? '',
   compliance: mapLintStatus(detail.lintStatus),
   author: detail.ownerId,
+  role: detail.role,
   lintViolations: (detail.lintViolations || []).map((v) => ({
     rule: v.rule || 'lint',
     message: v.message || '',
@@ -428,6 +439,7 @@ export class HttpSnippetOperations implements SnippetOperations {
     if (updateSnippet.content !== undefined) payload.content = updateSnippet.content;
     if (updateSnippet.name !== undefined) payload.name = updateSnippet.name;
     if (updateSnippet.description !== undefined) payload.description = updateSnippet.description;
+    if (updateSnippet.language !== undefined) payload.language = updateSnippet.language;
     if (updateSnippet.version !== undefined) payload.version = updateSnippet.version;
 
     const detail = await this.request<BackendSnippetDetail>(
@@ -636,12 +648,7 @@ export class HttpSnippetOperations implements SnippetOperations {
       z.array(BackendTestViewSchema),
     );
 
-    return views.map((view) => ({
-      id: view.id,
-      name: view.name,
-      input: view.inputs,
-      output: view.expectedOutputs,
-    }));
+    return views.map(mapTestView);
   }
 
   async postTestCase(testCase: Partial<TestCase>, snippetId?: string): Promise<TestCase> {
@@ -666,12 +673,7 @@ export class HttpSnippetOperations implements SnippetOperations {
         BackendTestViewSchema,
       );
 
-      return {
-        id: view.id,
-        name: view.name,
-        input: view.inputs,
-        output: view.expectedOutputs,
-      };
+      return mapTestView(view);
     }
 
     const view = await this.request<BackendTestView>(
@@ -683,12 +685,7 @@ export class HttpSnippetOperations implements SnippetOperations {
       BackendTestViewSchema,
     );
 
-    return {
-      id: view.id,
-      name: view.name,
-      input: view.inputs,
-      output: view.expectedOutputs,
-    };
+    return mapTestView(view);
   }
 
   async removeTestCase(id: string, snippetId?: string): Promise<string> {

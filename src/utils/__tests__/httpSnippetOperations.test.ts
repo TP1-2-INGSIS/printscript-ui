@@ -81,6 +81,7 @@ describe('HttpSnippetOperations - Phase 1: CRUD Operations', () => {
       content: '',
       compliance: 'compliant',
       author: 'user-ana',
+      role: 'OWNER',
     });
 
     expect(result.snippets[1].compliance).toBe('failed');
@@ -665,7 +666,56 @@ describe('HttpSnippetOperations - Phase 1: CRUD Operations', () => {
       name: 'Test Positive',
       input: ['1', '2'],
       output: ['3'],
+      lastStatus: 'PASSED',
     });
+  });
+
+  it('getTestCases maps every lastStatus and defaults unknown to NOT_RUN', async () => {
+    server.use(
+      http.get(`${BASE_URL}/snippets/s9/tests`, () =>
+        HttpResponse.json([
+          { id: 'a', name: 'a', lastStatus: 'PENDING' },
+          { id: 'b', name: 'b', lastStatus: 'failed' },
+          { id: 'c', name: 'c', lastStatus: 'weird' },
+          { id: 'd', name: 'd' },
+        ]),
+      ),
+    );
+    const tests = await operations.getTestCases('s9');
+    expect(tests.map((t) => t.lastStatus)).toEqual(['PENDING', 'FAILED', 'NOT_RUN', 'NOT_RUN']);
+  });
+
+  it('maps role to the snippet and sends metadata fields on update', async () => {
+    let body: unknown = null;
+    server.use(
+      http.put(`${BASE_URL}/snippets/s1`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          id: 's1',
+          name: 'New',
+          description: 'Desc',
+          language: 'printscript',
+          version: '1.0',
+          content: 'x',
+          ownerId: 'u',
+          role: 'READ',
+          lintStatus: 'COMPLIANT',
+        });
+      }),
+    );
+    const updated = await operations.updateSnippetById('s1', {
+      name: 'New',
+      description: 'Desc',
+      language: 'printscript',
+      version: '1.0',
+    });
+    expect(body).toEqual({
+      name: 'New',
+      description: 'Desc',
+      language: 'printscript',
+      version: '1.0',
+    });
+    expect(updated.role).toBe('READ');
   });
 
   it('postTestCase creates new test case when id is missing', async () => {

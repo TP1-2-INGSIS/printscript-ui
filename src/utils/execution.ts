@@ -7,12 +7,12 @@ export type ServerMessage =
 export type ClientMessage = { type: 'input'; value: string } | { type: 'stop' };
 
 /**
- * Builds the execution WebSocket URL from the backend base URL.
+ * Builds the WebSocket URL for a path under /snippets from the backend base URL.
  * Relative bases (e.g. "/api") use the page location; absolute http(s) bases swap the scheme.
  */
-export const buildExecutionUrl = (
+export const buildSnippetWsUrl = (
   backendUrl: string,
-  snippetId: string,
+  path: string,
   token: string,
   pageLocation: { protocol: string; host: string } = window.location,
 ): string => {
@@ -24,8 +24,35 @@ export const buildExecutionUrl = (
     const scheme = pageLocation.protocol === 'https:' ? 'wss:' : 'ws:';
     origin = `${scheme}//${pageLocation.host}${base.startsWith('/') ? '' : '/'}${base}`;
   }
-  return `${origin}/snippets/${encodeURIComponent(snippetId)}/run?access_token=${encodeURIComponent(token)}`;
+  return `${origin}${path}?access_token=${encodeURIComponent(token)}`;
 };
+
+export const buildExecutionUrl = (
+  backendUrl: string,
+  snippetId: string,
+  token: string,
+  pageLocation: { protocol: string; host: string } = window.location,
+): string =>
+  buildSnippetWsUrl(
+    backendUrl,
+    `/snippets/${encodeURIComponent(snippetId)}/run`,
+    token,
+    pageLocation,
+  );
+
+export const buildTestRunUrl = (
+  backendUrl: string,
+  snippetId: string,
+  testId: string,
+  token: string,
+  pageLocation: { protocol: string; host: string } = window.location,
+): string =>
+  buildSnippetWsUrl(
+    backendUrl,
+    `/snippets/${encodeURIComponent(snippetId)}/tests/${encodeURIComponent(testId)}/run`,
+    token,
+    pageLocation,
+  );
 
 const optionalNumber = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;

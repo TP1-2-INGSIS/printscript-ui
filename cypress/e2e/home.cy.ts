@@ -36,6 +36,7 @@ describe('Home', () => {
     cy.visit(FRONTEND_URL);
     const snippetData: CreateSnippet = {
       name: 'Test name',
+      description: 'Test description',
       content: 'print(1)',
       language: 'printscript',
       extension: '.ps',
