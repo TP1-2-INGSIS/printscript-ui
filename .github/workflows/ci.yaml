@@ -60,8 +60,29 @@ jobs:
         with:
           node-version: '22.x'
 
+      - name: Install dependencies and build
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          VITE_BACKEND_URL: http://localhost:8080/api
+          VITE_AUTH0_CACHE_LOCATION: localstorage
+          FRONTEND_URL: http://localhost:5173
+        run: |
+          npm ci
+          npm run build
+
       # The backend is fully stubbed with cy.intercept (nothing listens on :8080); only the
       # Auth0 login is real. The app is served on :5173, the callback origin used for local dev.
+      - name: Start preview server
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          nohup npm run preview -- --host 0.0.0.0 --port 5173 --strictPort > preview.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null http://127.0.0.1:5173; then echo "preview is up"; exit 0; fi
+            sleep 2
+          done
+          cat preview.log
+          exit 1
+
       - name: Run Cypress
         if: steps.gate.outputs.enabled == 'true'
         uses: cypress-io/github-action@6c143abc292aa835d827652c2ea025d098311070 # v6.10.1
@@ -69,10 +90,7 @@ jobs:
           VITE_BACKEND_URL: http://localhost:8080/api
           FRONTEND_URL: http://localhost:5173
         with:
-          build: npm run build
-          start: npm run preview -- --host localhost --port 5173 --strictPort
-          wait-on: 'http://localhost:5173'
-          wait-on-timeout: 120
+          install: false
           browser: chrome
 
       - name: Upload Cypress screenshots

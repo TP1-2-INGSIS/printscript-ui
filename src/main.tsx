@@ -10,6 +10,9 @@ createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <Auth0Provider
       domain={import.meta.env.VITE_AUTH0_DOMAIN ?? ''}
+      cacheLocation={
+        import.meta.env.VITE_AUTH0_CACHE_LOCATION === 'localstorage' ? 'localstorage' : 'memory'
+      }
       clientId={import.meta.env.VITE_AUTH0_CLIENT_ID ?? ''}
       authorizationParams={{
         redirect_uri: window.location.origin,

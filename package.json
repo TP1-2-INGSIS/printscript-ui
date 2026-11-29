@@ -29,7 +29,6 @@
     "@types/prismjs": "^1.26.3",
     "auto-bind": "^5.0.1",
     "axios": "^1.6.7",
-    "cypress": "^13.8.1",
     "dotenv": "^16.4.5",
     "prismajs": "^1.0.2",
     "prismjs": "^1.29.0",
@@ -52,6 +51,8 @@
     "@typescript-eslint/eslint-plugin": "^7.0.2",
     "@typescript-eslint/parser": "^7.0.2",
     "@vitejs/plugin-react": "^4.2.1",
+    "@vitest/coverage-v8": "^1.6.1",
+    "cypress": "^15.21.2",
     "eslint": "^8.56.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^4.6.0",
@@ -63,7 +64,6 @@
     "prettier": "^3.9.10",
     "typescript": "^5.2.2",
     "vite": "^5.1.4",
-    "vitest": "^1.6.1",
-    "@vitest/coverage-v8": "^1.6.1"
+    "vitest": "^1.6.1"
   }
 }

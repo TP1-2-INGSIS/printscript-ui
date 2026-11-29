@@ -49,9 +49,13 @@ Cypress.Commands.add('login', (username?: string, password?: string) => {
     {
       cacheAcrossSpecs: true,
       validate: () => {
-        // A valid session lands on the authenticated app instead of the Auth0 login page.
-        cy.visit('/');
-        cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
+        // The e2e build sets VITE_AUTH0_CACHE_LOCATION=localstorage, so the Auth0 SDK keeps its
+        // tokens in localStorage and cy.session can restore them: no new Auth0 round trip (nor
+        // consent screen, which Auth0 always shows for localhost) is needed in each spec.
+        cy.window().then((win) => {
+          const keys = Object.keys(win.localStorage).filter((k) => k.startsWith('@@auth0spajs@@'));
+          expect(keys.length, 'Auth0 SDK tokens in localStorage').to.be.greaterThan(0);
+        });
       },
     },
   );
