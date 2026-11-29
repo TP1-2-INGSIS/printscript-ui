@@ -58,6 +58,7 @@ const grantConsentIfAsked = () => {
     expect(consentShown || callbackSeen, 'consent page or callback').to.eq(true);
   });
   cy.then(() => {
+    throw new Error(`DBG consent=${consentShown} cb=${callbackSeen}`);
     if (consentShown) {
       cy.origin(auth0Domain(), () => {
         cy.get('button[name=action][value=accept]', { timeout: 30000 }).click();
