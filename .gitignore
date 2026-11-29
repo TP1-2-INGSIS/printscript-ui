@@ -28,3 +28,8 @@ dist-ssr
 next-env.d.ts
 .next
 coverage
+
+# Cypress artifacts
+cypress/screenshots
+cypress/videos
+cypress/downloads

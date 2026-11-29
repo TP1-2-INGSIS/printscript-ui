@@ -1,37 +1,58 @@
 /// <reference types="cypress" />
-// ***********************************************
-// This example commands.ts shows you how to
-// create various custom commands and overwrite
-// existing commands.
-//
-// For more comprehensive examples of custom
-// commands please read more here:
-// https://on.cypress.io/custom-commands
-// ***********************************************
-//
-//
-// -- This is a parent command --
-// Cypress.Commands.add('login', (email, password) => { ... })
-//
-//
-// -- This is a child command --
-// Cypress.Commands.add('drag', { prevSubject: 'element'}, (subject, options) => { ... })
-//
-//
-// -- This is a dual command --
-// Cypress.Commands.add('dismiss', { prevSubject: 'optional'}, (subject, options) => { ... })
-//
-//
-// -- This will overwrite an existing command --
-// Cypress.Commands.overwrite('visit', (originalFn, url, options) => { ... })
-//
-// declare global {
-//   namespace Cypress {
-//     interface Chainable {
-//       login(email: string, password: string): Chainable<void>
-//       drag(subject: string, options?: Partial<TypeOptions>): Chainable<Element>
-//       dismiss(subject: string, options?: Partial<TypeOptions>): Chainable<Element>
-//       visit(originalFn: CommandOriginalFn, url: string, options: Partial<VisitOptions>): Chainable<Element>
-//     }
-//   }
-// }
+
+/**
+ * Real Auth0 login: drives the Universal Login page exactly like a user would. There is no
+ * bypass in the application, so the credentials of a dedicated Auth0 test user are required
+ * (CYPRESS_AUTH0_USERNAME / CYPRESS_AUTH0_PASSWORD, plus the Auth0 domain, which is read from
+ * CYPRESS_AUTH0_DOMAIN or, as a fallback, from VITE_AUTH0_DOMAIN).
+ */
+const auth0Domain = (): string => {
+  const raw = Cypress.env('AUTH0_DOMAIN') || Cypress.env('VITE_AUTH0_DOMAIN');
+  if (!raw) {
+    throw new Error('cy.login(): set CYPRESS_AUTH0_DOMAIN (or VITE_AUTH0_DOMAIN)');
+  }
+  return /^https?:\/\//.test(raw) ? raw : `https://${raw}`;
+};
+
+const loginViaAuth0Ui = (username: string, password: string) => {
+  // The app redirects unauthenticated users to the Auth0 Universal Login page.
+  cy.visit('/');
+
+  cy.origin(auth0Domain(), { args: { username, password } }, ({ username, password }) => {
+    cy.get('input#username', { timeout: 30000 }).type(username);
+    // "Identifier first" tenants show the password on a second step.
+    cy.get('body').then(($body) => {
+      if ($body.find('input#password').length === 0) {
+        cy.get('button[name=action][value=default]').click();
+      }
+    });
+    cy.get('input#password').type(password, { log: false });
+    cy.get('button[name=action][value=default]').click();
+  });
+
+  // Back in the app (callback handled by the Auth0 SDK): the navbar shows the logout button.
+  cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
+};
+
+Cypress.Commands.add('login', (username?: string, password?: string) => {
+  const user = username ?? Cypress.env('AUTH0_USERNAME');
+  const pass = password ?? Cypress.env('AUTH0_PASSWORD');
+  if (!user || !pass) {
+    throw new Error('cy.login(): set CYPRESS_AUTH0_USERNAME and CYPRESS_AUTH0_PASSWORD');
+  }
+
+  cy.session(
+    ['auth0', user],
+    () => {
+      loginViaAuth0Ui(user, pass);
+    },
+    {
+      cacheAcrossSpecs: true,
+      validate: () => {
+        // A valid session lands on the authenticated app instead of the Auth0 login page.
+        cy.visit('/');
+        cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
+      },
+    },
+  );
+});

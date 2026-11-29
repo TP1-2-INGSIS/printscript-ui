@@ -1,73 +1,72 @@
-import { BACKEND_URL, FRONTEND_URL } from '../../src/utils/constants';
-import { CreateSnippet } from '../../src/utils/snippet';
+import { expectRequestUrl, page, route, stubBackend, summary } from '../support/backend';
 
 describe('Home', () => {
   beforeEach(() => {
-    // cy.loginToAuth0( TODO DE-Comment when auth0 is ready
-    //     AUTH0_USERNAME,
-    //     AUTH0_PASSWORD
-    // )
-  });
-  before(() => {
-    process.env.FRONTEND_URL = Cypress.env('FRONTEND_URL');
-    process.env.BACKEND_URL = Cypress.env('BACKEND_URL');
-  });
-  it('Renders home', () => {
-    cy.visit(FRONTEND_URL);
-    /* ==== Generated with Cypress Studio ==== */
-    cy.get('.MuiTypography-h6').should('have.text', 'Printscript');
-    cy.get('.MuiBox-root > .MuiInputBase-root > .MuiInputBase-input').should('be.visible');
-    cy.get('.css-9jay18 > .MuiButton-root').should('be.visible');
-    cy.get('.css-jie5ja').click();
-    /* ==== End Cypress Studio ==== */
+    cy.login();
+    stubBackend([
+      summary({ id: 's1', name: 'Cool Snippet' }),
+      summary({
+        id: 's2',
+        name: 'Broken Snippet',
+        lintStatus: 'NON_COMPLIANT',
+        ownerId: 'auth0|x',
+      }),
+    ]);
   });
 
-  // You need to have at least 1 snippet in your DB for this test to pass
-  it('Renders the first snippets', () => {
-    cy.visit(FRONTEND_URL);
-    const first10Snippets = cy.get('[data-testid="snippet-row"]');
+  it('renders the navbar, the search box and the snippet rows', () => {
+    cy.visit('/');
+    cy.wait('@listSnippets');
 
-    first10Snippets.should('have.length.greaterThan', 0);
-
-    first10Snippets.should('have.length.lessThan', 10);
+    cy.contains('Printscript').should('be.visible');
+    cy.get('input[aria-label="search"]').should('be.visible');
+    cy.contains('button', 'Add Snippet').should('be.visible');
+    cy.get('[data-testid="snippet-row"]').should('have.length', 2);
+    cy.contains('[data-testid="snippet-row"]', 'Cool Snippet').should('contain.text', 'compliant');
+    cy.contains('[data-testid="snippet-row"]', 'Broken Snippet').should(
+      'contain.text',
+      'not-compliant',
+    );
   });
 
-  it('Can creat snippet find snippets by name', () => {
-    cy.visit(FRONTEND_URL);
-    const snippetData: CreateSnippet = {
-      name: 'Test name',
-      description: 'Test description',
-      content: 'print(1)',
-      language: 'printscript',
-      extension: '.ps',
-    };
+  it('searches snippets by name (debounced) through the backend', () => {
+    cy.visit('/');
+    cy.wait('@listSnippets');
 
-    cy.intercept('GET', BACKEND_URL + '/snippets*', (req) => {
-      req.reply((res) => {
-        expect(res.statusCode).to.eq(200);
+    cy.intercept(route('GET', '/snippets'), (req) =>
+      req.reply({ body: page([summary({ id: 's1', name: 'Cool Snippet' })]) }),
+    ).as('searchSnippets');
+    cy.get('input[aria-label="search"]').type('Cool');
+
+    expectRequestUrl('@searchSnippets', 'name=Cool');
+    cy.get('[data-testid="snippet-row"]').should('have.length', 1);
+  });
+
+  it('filters by scope and compliance', () => {
+    cy.visit('/');
+    cy.wait('@listSnippets');
+
+    cy.get('#relation-select-label').parent().find('[role="combobox"]').click();
+    cy.contains('li', 'Shared with me').click();
+    expectRequestUrl('@listSnippets', 'relation=SHARED');
+
+    cy.get('#lint-status-select-label').parent().find('[role="combobox"]').click();
+    cy.contains('li', 'Pending').click();
+    expectRequestUrl('@listSnippets', 'lintStatus=PENDING');
+  });
+
+  it('polls the list while a snippet is pending and shows the final status', () => {
+    let calls = 0;
+    cy.intercept(route('GET', '/snippets'), (req) => {
+      calls += 1;
+      req.reply({
+        body: page([summary({ lintStatus: calls < 2 ? 'PENDING' : 'COMPLIANT' })]),
       });
-    }).as('getSnippets');
+    }).as('pollSnippets');
 
-    cy.request({
-      method: 'POST',
-      url: '/snippets', // Adjust if you have a different base URL configured in Cypress
-      body: snippetData,
-      failOnStatusCode: false, // Optional: set to true if you want the test to fail on non-2xx status codes
-    }).then((response) => {
-      expect(response.status).to.eq(200);
-
-      expect(response.body.name).to.eq(snippetData.name);
-      expect(response.body.content).to.eq(snippetData.content);
-      expect(response.body.language).to.eq(snippetData.language);
-      expect(response.body).to.haveOwnProperty('id');
-
-      cy.get('.MuiBox-root > .MuiInputBase-root > .MuiInputBase-input').clear();
-      cy.get('.MuiBox-root > .MuiInputBase-root > .MuiInputBase-input').type(
-        snippetData.name + '{enter}',
-      );
-
-      cy.wait('@getSnippets');
-      cy.contains(snippetData.name).should('exist');
-    });
+    cy.visit('/');
+    cy.get('[data-testid="snippet-row"]').should('contain.text', 'pending');
+    cy.get('[data-testid="snippet-row"]', { timeout: 10000 }).should('contain.text', 'compliant');
+    cy.get('@pollSnippets.all').should('have.length.at.least', 2);
   });
 });
