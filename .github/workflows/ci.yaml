@@ -71,7 +71,7 @@ jobs:
         with:
           build: npm run build
           start: npm run preview -- --host 0.0.0.0 --port 5173 --strictPort
-          wait-on: 'http-get://127.0.0.1:5173'
+          wait-on: 'http://127.0.0.1:5173'
           wait-on-timeout: 120
           browser: chrome
 
