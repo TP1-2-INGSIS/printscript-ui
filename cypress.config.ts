@@ -19,7 +19,6 @@ export default defineConfig({
       config.env = { ...process.env, ...config.env };
       return config;
     },
-    experimentalStudio: true,
     baseUrl: FRONTEND_URL,
   },
 });
