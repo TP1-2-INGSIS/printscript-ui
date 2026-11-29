@@ -34,71 +34,6 @@ const loginViaAuth0Ui = (username: string, password: string) => {
   cy.contains('button', 'Logout', { timeout: 30000 }).should('be.visible');
 };
 
-/**
- * The Auth0 SDK keeps its tokens in memory, so every page load re-authenticates through the
- * Auth0 session cookie (SSO) restored by cy.session. For `localhost` redirect URIs Auth0 never
- * skips (nor remembers) the consent of the API, so that silent round trip lands on an
- * "Authorize App" page that has to be accepted. The consent page and the callback are both
- * observed on the network because the page cannot be queried while it moves between origins.
- */
-let sessionActive = false;
-Cypress.on('test:before:run', () => {
-  sessionActive = false;
-});
-
-Cypress.Commands.overwrite('visit', (originalFn, ...args) => {
-  if (!sessionActive) {
-    return originalFn(...args);
-  }
-  let consentShown = false;
-  let callbackSeen = false;
-  cy.intercept({ method: 'GET', pathname: '/u/consent' }, () => {
-    consentShown = true;
-  });
-  cy.intercept({ method: 'GET', url: /^https?:\/\/localhost(:\d+)?\/\?(.*&)?code=/ }, () => {
-    callbackSeen = true;
-  });
-
-  originalFn(...args);
-  cy.wait(15000);
-  cy.then(() => {
-    if (!consentShown && !callbackSeen) {
-      cy.origin(auth0Domain(), () => {
-        cy.get('body').then(($b) => {
-          const els = Array.from($b.find('input,button'))
-            .map(
-              (e) =>
-                e.tagName +
-                '#' +
-                e.id +
-                '[' +
-                e.getAttribute('name') +
-                '=' +
-                e.getAttribute('value') +
-                ']',
-            )
-            .join(' ');
-          throw new Error(
-            'DEBUG path=' +
-              location.pathname +
-              ' text=' +
-              $b.text().replace(/\s+/g, ' ').slice(0, 200) +
-              ' els=' +
-              els,
-          );
-        });
-      });
-    }
-  });
-  cy.then(() => {
-    if (consentShown) {
-      cy.origin(auth0Domain(), () => {
-        cy.get('button[name=action][value=accept]', { timeout: 30000 }).click();
-      });
-    }
-  });
-});
-
 Cypress.Commands.add('login', (username?: string, password?: string) => {
   const user = username ?? Cypress.env('AUTH0_USERNAME');
   const pass = password ?? Cypress.env('AUTH0_PASSWORD');
@@ -114,20 +49,14 @@ Cypress.Commands.add('login', (username?: string, password?: string) => {
     {
       cacheAcrossSpecs: true,
       validate: () => {
-        // The Auth0 SDK keeps the tokens in memory, so what survives between specs is the Auth0
-        // session (SSO) cookie of the tenant: the app silently re-authenticates with it when
-        // visited. Checking the cookie avoids navigating (and racing the redirect round trip).
-        const host = new URL(auth0Domain()).hostname;
-        cy.getAllCookies().then((cookies) => {
-          expect(
-            cookies.some((c) => host.endsWith(c.domain.replace(/^[.]/, ''))),
-            'Auth0 session cookie',
-          ).to.eq(true);
+        // The e2e build sets VITE_AUTH0_CACHE_LOCATION=localstorage, so the Auth0 SDK keeps its
+        // tokens in localStorage and cy.session can restore them: no new Auth0 round trip (nor
+        // consent screen, which Auth0 always shows for localhost) is needed in each spec.
+        cy.window().then((win) => {
+          const keys = Object.keys(win.localStorage).filter((k) => k.startsWith('@@auth0spajs@@'));
+          expect(keys.length, 'Auth0 SDK tokens in localStorage').to.be.greaterThan(0);
         });
       },
     },
   );
-  cy.then(() => {
-    sessionActive = true;
-  });
 });

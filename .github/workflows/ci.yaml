@@ -64,6 +64,7 @@ jobs:
         if: steps.gate.outputs.enabled == 'true'
         env:
           VITE_BACKEND_URL: http://localhost:8080/api
+          VITE_AUTH0_CACHE_LOCATION: localstorage
           FRONTEND_URL: http://localhost:5173
         run: |
           npm ci
@@ -91,7 +92,6 @@ jobs:
         with:
           install: false
           browser: chrome
-          spec: cypress/e2e/zzdebug.cy.ts
 
       - name: Upload Cypress screenshots
         if: failure() && steps.gate.outputs.enabled == 'true'
