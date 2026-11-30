@@ -83,19 +83,24 @@ To type-check the specs: `npx tsc -p cypress`.
 
 The `e2e` job in `.github/workflows/ci.yaml` builds the app, serves it with `vite preview` on port 5173 and runs Cypress headless (Chrome). Screenshots and videos are uploaded as artifacts when it fails. It needs the repository (or organization) secrets `CYPRESS_AUTH0_USERNAME`, `CYPRESS_AUTH0_PASSWORD`, `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` and `VITE_AUTH0_AUDIENCE`; when any of them is missing (e.g. PRs from forks) the job is skipped with a `::notice::` instead of failing.
 
-## Enable Auth0
+## Auth0
 
-This application uses https://www.npmjs.com/package/@auth0/auth0-react library for Auth0 integration, to enable it you need to change:
+The app uses [@auth0/auth0-react](https://www.npmjs.com/package/@auth0/auth0-react): every route requires a login, and every API call and WebSocket carries the access token. The configuration is read at **build time** (Vite inlines it in the bundle), from a `.env` file locally or from Docker build args in CI:
 
-- Uncomment autologin in [App.tsx](src/App.tsx)
-- Uncomment token retrieval for operations [queries.tsx](src/utils/queries.tsx)
-- Create a `.env` file with the required env vars:
+| Variable                    | Required | Purpose                                                                                                  |
+| --------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| `VITE_AUTH0_DOMAIN`         | yes      | Auth0 tenant (or custom) domain                                                                          |
+| `VITE_AUTH0_CLIENT_ID`      | yes      | Client id of the SPA application                                                                         |
+| `VITE_AUTH0_AUDIENCE`       | yes      | Identifier of the snippet-service API in Auth0                                                           |
+| `VITE_AUTH0_SCOPE`          | no       | Scopes to request. Empty = `openid profile email read:snippets write:snippets`                           |
+| `VITE_AUTH0_CACHE_LOCATION` | no       | `localstorage` keeps tokens across reloads (used by the Cypress job); anything else = `memory` (default) |
 
-```
-VITE_AUTH0_DOMAIN=<domain>
-VITE_AUTH0_CLIENT_ID=<client_id>
-VITE_AUTH0_AUDIENCE=<audience>
-```
+About the scopes (built in [src/utils/auth0Config.ts](src/utils/auth0Config.ts)):
+
+- `openid profile email` are always requested, even with a custom `VITE_AUTH0_SCOPE`, because the navbar shows the user's name, email and picture.
+- snippet-service checks `read:snippets` and `write:snippets` (first in report-only mode). Both must exist as **permissions of the API** in Auth0 (APIs > snippet-service > Permissions); scopes the API does not define are silently left out of the token. If RBAC is enabled on the API, the user also needs those permissions (directly or through a role).
+- The Auth0 SDK caches tokens per audience + scope. The audience and scope are set once on the `Auth0Provider`, and `loginWithRedirect()` / `getAccessTokenSilently()` are always called without overriding them, so the login and every API call use the same cached token. Keep it that way: passing a different `authorizationParams.scope` to one call would trigger a separate token request.
+- After changing the requested scopes, users with an existing session get a new token (with the new scopes) through silent authentication on their next load. Auth0 skips the consent prompt for first-party applications when the API allows skipping user consent (the default), except on `localhost`, where it always asks once.
 
 If you get 401 loop when getting token:
 

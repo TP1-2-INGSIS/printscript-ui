@@ -64,6 +64,8 @@ describe('SnippetExecution', () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(FakeWebSocket.instances[0].url).toMatch(/\/snippets\/s1\/run\?access_token=tok$/);
     expect(FakeWebSocket.instances[0].url).toMatch(/^wss?:\/\//);
+    // Same audience + scope as the login (provider defaults), so the cached token is reused.
+    expect(getToken).toHaveBeenCalledWith();
   });
 
   it('appends outputs and enables input only after input-request', async () => {

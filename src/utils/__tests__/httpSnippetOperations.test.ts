@@ -64,6 +64,8 @@ describe('HttpSnippetOperations - Phase 1: CRUD Operations', () => {
     const result = await operations.listSnippetDescriptors(0, 10, 'Hello');
 
     expect(capturedAuth).toBe(`Bearer ${FAKE_TOKEN}`);
+    // getAccessTokenSilently is called without options: same audience + scope as the login.
+    expect(tokenProvider).toHaveBeenCalledWith();
     expect(capturedUrl).toContain('page=0');
     expect(capturedUrl).toContain('size=10');
     expect(capturedUrl).toContain('name=Hello');

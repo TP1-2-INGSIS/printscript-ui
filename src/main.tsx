@@ -5,20 +5,14 @@ import { createRoot } from 'react-dom/client';
 import { PaginationProvider } from './contexts/paginationProvider.tsx';
 import { SnackbarProvider } from './contexts/snackbarProvider.tsx';
 import { Auth0Provider } from '@auth0/auth0-react';
+import { buildAuth0Config } from './utils/auth0Config.ts';
+
+// Built once: the same audience + scope must reach login and every getAccessTokenSilently() call.
+const auth0Config = buildAuth0Config(import.meta.env, window.location.origin);
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <Auth0Provider
-      domain={import.meta.env.VITE_AUTH0_DOMAIN ?? ''}
-      cacheLocation={
-        import.meta.env.VITE_AUTH0_CACHE_LOCATION === 'localstorage' ? 'localstorage' : 'memory'
-      }
-      clientId={import.meta.env.VITE_AUTH0_CLIENT_ID ?? ''}
-      authorizationParams={{
-        redirect_uri: window.location.origin,
-        audience: import.meta.env.VITE_AUTH0_AUDIENCE,
-      }}
-    >
+    <Auth0Provider {...auth0Config}>
       <PaginationProvider>
         <SnackbarProvider>
           <App />

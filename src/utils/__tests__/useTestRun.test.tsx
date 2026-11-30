@@ -45,6 +45,7 @@ describe('useStreamingTestRun', () => {
     });
     expect(result.current.status).toBe('running');
     expect(FakeWebSocket.instances[0].url).toContain('/snippets/s1/tests/t1/run?access_token=tok');
+    expect(getToken).toHaveBeenCalledWith();
     act(() => FakeWebSocket.instances[0].receive({ type: 'output', value: 'one' }));
     act(() => FakeWebSocket.instances[0].receive({ type: 'output', value: 'two' }));
     expect(result.current.output).toEqual(['one', 'two']);
