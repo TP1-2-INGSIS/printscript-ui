@@ -92,6 +92,33 @@ describe('SnippetDetail role gating', () => {
   });
 });
 
+describe('SnippetDetail lint status', () => {
+  it('explains that linting failed, with the reason sent by the backend', () => {
+    current = {
+      ...snippetWith('OWNER'),
+      compliance: 'failed',
+      lintError: 'Tiempo de ejecución agotado (10 s)',
+    };
+    render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    const alert = screen.getByTestId('lint-failed');
+    expect(alert.textContent).toContain('Linting could not be completed');
+    expect(alert.textContent).toContain('Tiempo de ejecución agotado (10 s)');
+    expect(screen.queryByText('Snippet complies with all linting rules.')).toBeNull();
+  });
+
+  it('still reports a failed lint when no reason is available', () => {
+    current = { ...snippetWith('READ'), compliance: 'failed' };
+    render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(screen.getByTestId('lint-failed').textContent).toBe('Linting could not be completed');
+  });
+
+  it('shows no failure alert for compliant snippets', () => {
+    current = snippetWith('OWNER');
+    render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(screen.queryByTestId('lint-failed')).toBeNull();
+  });
+});
+
 describe('SnippetDetail update from file', () => {
   const pick = (file: File) => {
     render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);

@@ -37,6 +37,10 @@ jobs:
       VITE_AUTH0_DOMAIN: ${{ secrets.VITE_AUTH0_DOMAIN }}
       VITE_AUTH0_CLIENT_ID: ${{ secrets.VITE_AUTH0_CLIENT_ID }}
       VITE_AUTH0_AUDIENCE: ${{ secrets.VITE_AUTH0_AUDIENCE }}
+      # Only the OIDC scopes here: Auth0 always asks for consent on localhost when new API scopes
+      # are requested, and cy.login does not click a consent screen. Cypress intercepts the API,
+      # so the e2e build does not need read:snippets / write:snippets in its tokens.
+      VITE_AUTH0_SCOPE: openid profile email
     steps:
       - uses: actions/checkout@v4
 
@@ -120,6 +124,8 @@ jobs:
     concurrency:
       group: deploy-${{ github.ref_name }}
       cancel-in-progress: false
+    env:
+      IMAGE_BASE: ghcr.io/tp1-2-ingsis/printscript-ui
     steps:
       - uses: actions/checkout@v4
 
@@ -133,18 +139,39 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Build once, deploy many: master is promoted by fast-forwarding it to dev, so the commit
+      # (and its dev-<sha7> image, already tested in dev) is the same. Re-tag it without rebuilding.
+      - name: Promote the dev image
+        id: promote
+        if: github.ref_name == 'master'
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          SOURCE="$IMAGE_BASE:dev-$SHORT_SHA"
+          if docker buildx imagetools inspect "$SOURCE" > /dev/null 2>&1; then
+            docker buildx imagetools create -t "$IMAGE_BASE:$SHORT_SHA" -t "$IMAGE_BASE:latest" "$SOURCE"
+            echo "Promoted $SOURCE to $IMAGE_BASE:$SHORT_SHA and :latest" >> "$GITHUB_STEP_SUMMARY"
+            echo "promoted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$SOURCE not found (commit not built on dev, e.g. a hotfix straight to master): building the image instead of promoting it"
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Extract metadata (tags, labels) for Docker
         id: meta
+        if: steps.promote.outputs.promoted != 'true'
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ env.IMAGE_BASE }}
           tags: |
             type=raw,value=dev,enable=${{ github.ref_name == 'dev' }}
             type=sha,format=short,prefix=dev-,enable=${{ github.ref_name == 'dev' }}
             type=raw,value=latest,enable=${{ github.ref_name != 'dev' }}
             type=sha,format=short,prefix=,enable=${{ github.ref_name != 'dev' }}
 
+      # Same build args for dev and master (no environment-specific values), so the dev image is
+      # valid for prod as is.
       - name: Build and push Docker image
+        if: steps.promote.outputs.promoted != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -153,6 +180,7 @@ jobs:
             VITE_AUTH0_DOMAIN=${{ secrets.VITE_AUTH0_DOMAIN }}
             VITE_AUTH0_CLIENT_ID=${{ secrets.VITE_AUTH0_CLIENT_ID }}
             VITE_AUTH0_AUDIENCE=${{ secrets.VITE_AUTH0_AUDIENCE }}
+            VITE_AUTH0_SCOPE=${{ vars.VITE_AUTH0_SCOPE }}
             VITE_BACKEND_URL=/api
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -160,12 +188,12 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Deploy to the environment
+        timeout-minutes: 15
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ github.ref_name == 'dev' && secrets.DEV_HOST || secrets.PROD_HOST }}
-          IMAGE_BASE: ghcr.io/tp1-2-ingsis/printscript-ui
         run: |
           # shellcheck disable=SC2029  # IMAGE is meant to expand locally
           if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_USER" ] || [ -z "$DEPLOY_HOST" ]; then
@@ -190,5 +218,18 @@ jobs:
           SSH_OPTS=(-i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes)
           TARGET="$DEPLOY_USER@$DEPLOY_HOST"
           for svc in ui; do
-            ssh "${SSH_OPTS[@]}" "$TARGET" "docker service update --with-registry-auth --image $IMAGE snippet-searcher_$svc"
+            SERVICE="snippet-searcher_$svc"
+            # --detach=false waits until Swarm converges (or rolls back) instead of returning at once.
+            UPDATE_OK=true
+            ssh "${SSH_OPTS[@]}" "$TARGET" "docker service update --detach=false --with-registry-auth --image $IMAGE $SERVICE" || UPDATE_OK=false
+            STATE=$(ssh "${SSH_OPTS[@]}" "$TARGET" "docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' $SERVICE")
+            if [ "$STATE" = "rollback_completed" ]; then
+              echo "::error::$SERVICE was rolled back by Swarm: $IMAGE did not become healthy"
+              exit 1
+            fi
+            if [ "$UPDATE_OK" != "true" ]; then
+              echo "::error::docker service update of $SERVICE to $IMAGE failed (update state: ${STATE:-unknown})"
+              exit 1
+            fi
+            echo "Deployed $IMAGE to $SERVICE (update state: ${STATE:-none})" >> "$GITHUB_STEP_SUMMARY"
           done

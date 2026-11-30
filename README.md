@@ -83,19 +83,74 @@ To type-check the specs: `npx tsc -p cypress`.
 
 The `e2e` job in `.github/workflows/ci.yaml` builds the app, serves it with `vite preview` on port 5173 and runs Cypress headless (Chrome). Screenshots and videos are uploaded as artifacts when it fails. It needs the repository (or organization) secrets `CYPRESS_AUTH0_USERNAME`, `CYPRESS_AUTH0_PASSWORD`, `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` and `VITE_AUTH0_AUDIENCE`; when any of them is missing (e.g. PRs from forks) the job is skipped with a `::notice::` instead of failing.
 
-## Enable Auth0
+## Delivery and releases
 
-This application uses https://www.npmjs.com/package/@auth0/auth0-react library for Auth0 integration, to enable it you need to change:
+Images are published to `ghcr.io/tp1-2-ingsis/printscript-ui` by the `docker` job of `.github/workflows/ci.yaml` (build once, deploy many):
 
-- Uncomment autologin in [App.tsx](src/App.tsx)
-- Uncomment token retrieval for operations [queries.tsx](src/utils/queries.tsx)
-- Create a `.env` file with the required env vars:
+1. **PRs target `dev`.** A push to `dev` runs the tests, builds `:dev-<sha7>` and `:dev`, and deploys `:dev-<sha7>` to the dev VM.
+2. **Promotion to prod = fast-forward `master` to `dev`**, so the commit SHA is the same one that was tested in dev:
 
+   ```bash
+   git fetch origin
+   git push origin origin/dev:master   # rejected if it is not a fast-forward
+   ```
+
+   The `master` pipeline runs the tests again, re-tags the existing `:dev-<sha7>` as `:<sha7>` and `:latest` **without rebuilding**, and deploys `:<sha7>` to prod. If `:dev-<sha7>` does not exist (a hotfix committed straight to `master`), it emits a warning and builds the image as before. A GitHub PR merge (merge, squash or rebase) creates a new commit, so it always rebuilds; use the fast-forward push above.
+
+3. **Deploy:** `docker service update --detach=false` waits until Swarm converges; the job fails with an error if the update fails or the service ends rolled back (`rollback_completed`).
+
+The image is environment-agnostic: dev and master build with the same arguments (the `VITE_AUTH0_*` repository secrets, the optional `VITE_AUTH0_SCOPE` repository variable and `VITE_BACKEND_URL=/api`), and the Auth0 `redirect_uri` and the WebSocket host come from `window.location` at runtime. This relies on dev and prod sharing the same Auth0 tenant, application and API (both origins must be allowed callback, logout and web origins). If prod ever needs different Auth0 values, the dev image can no longer be promoted as is.
+
+**Releases (SemVer):** set `version` in `package.json` (via a PR to `dev`), promote it to `master`, then tag the `master` commit:
+
+```bash
+git tag -a v1.1.0 -m "v1.1.0" <master-commit>
+git push origin v1.1.0
 ```
-VITE_AUTH0_DOMAIN=<domain>
-VITE_AUTH0_CLIENT_ID=<client_id>
-VITE_AUTH0_AUDIENCE=<audience>
-```
+
+`.github/workflows/release.yml` checks that the tagged commit is on `master`, re-tags the image `:<sha7>` as `:1.1.0` (it fails if `:<sha7>` was never published) and creates the GitHub release with generated notes (categories in `.github/release.yml`).
+
+## Content Security Policy
+
+The edge nginx (snippet-searcher-infra) sends the CSP; this image sends none. What the production bundle needs at runtime (keep this list up to date when adding a CDN, font, image host or iframe):
+
+| Directive     | Value                                        | Why                                                                                                                                                   |
+| ------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `script-src`  | `'self'`                                     | One module script from `/assets/`; `index.html` has no inline scripts and nothing uses `eval`                                                         |
+| `style-src`   | `'self' 'unsafe-inline'`                     | MUI/emotion inject `<style>` tags at runtime (a nonce would need per-request HTML rewriting and an emotion cache with that nonce)                     |
+| `img-src`     | `'self'` + avatar hosts                      | `/vite.svg` and the Auth0 `user.picture`: `s.gravatar.com` (redirects to `cdn.auth0.com`), `*.googleusercontent.com`, `avatars.githubusercontent.com` |
+| `font-src`    | `'self'`                                     | No web fonts (system font stack)                                                                                                                      |
+| `connect-src` | `'self' wss://<host> https://<AUTH0_DOMAIN>` | `fetch` to `/api`, WebSockets `/api/snippets/{id}/run` and `.../tests/{id}/run`, Auth0 `/oauth/token`                                                 |
+| `frame-src`   | `https://<AUTH0_DOMAIN>`                     | Silent authentication: hidden iframe to `/authorize?prompt=none` (`response_mode=web_message`; no refresh tokens are used)                            |
+
+The redirects to `/authorize` and `/v2/logout` are top-level navigations (not restricted by CSP). No web workers, `blob:` scripts or `data:` URIs are used (the Auth0 SDK only starts a `blob:` worker with `useRefreshTokens`, which is off). The app must never be framed: `frame-ancestors 'none'` and `X-Frame-Options: DENY` are safe (the silent-auth iframe is Auth0's page, framed by the app, not the other way around). zod probes `new Function('')` once to decide whether to use its JIT; under a CSP without `'unsafe-eval'` that logs one violation and zod falls back to its interpreter.
+
+## Backend error messages
+
+The UI shows the backend's own message, so errors such as the execution timeout (`422`, code `EXECUTION_TIMEOUT`, message `Tiempo de ejecución agotado (10 s)`) reach the user verbatim:
+
+- **HTTP** (save, update from file, format, create, edit details): the `message` of the error body `{ error, message, details }`, plus the `details` list (line/column) when present.
+- **WebSocket** (interactive run and test run): the `message` of the `{"type":"error"}` frame, or the `error.message` of a test `result`.
+- **Async results** (`lintStatus` / `lastStatus` = `FAILED`): the snippet detail shows "Linting could not be completed" and the test panel marks the test as failed. The reason is shown too when snippet-service includes it in the optional fields `lintError` (snippet detail) and `lastError` (test view); without them only the status is shown.
+
+## Auth0
+
+The app uses [@auth0/auth0-react](https://www.npmjs.com/package/@auth0/auth0-react): every route requires a login, and every API call and WebSocket carries the access token. The configuration is read at **build time** (Vite inlines it in the bundle), from a `.env` file locally or from Docker build args in CI:
+
+| Variable                    | Required | Purpose                                                                                                  |
+| --------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| `VITE_AUTH0_DOMAIN`         | yes      | Auth0 tenant (or custom) domain                                                                          |
+| `VITE_AUTH0_CLIENT_ID`      | yes      | Client id of the SPA application                                                                         |
+| `VITE_AUTH0_AUDIENCE`       | yes      | Identifier of the snippet-service API in Auth0                                                           |
+| `VITE_AUTH0_SCOPE`          | no       | Scopes to request. Empty = `openid profile email read:snippets write:snippets`                           |
+| `VITE_AUTH0_CACHE_LOCATION` | no       | `localstorage` keeps tokens across reloads (used by the Cypress job); anything else = `memory` (default) |
+
+About the scopes (built in [src/utils/auth0Config.ts](src/utils/auth0Config.ts)):
+
+- `openid profile email` are always requested, even with a custom `VITE_AUTH0_SCOPE`, because the navbar shows the user's name, email and picture.
+- snippet-service checks `read:snippets` and `write:snippets` (first in report-only mode). Both must exist as **permissions of the API** in Auth0 (APIs > snippet-service > Permissions); scopes the API does not define are silently left out of the token. If RBAC is enabled on the API, the user also needs those permissions (directly or through a role).
+- The Auth0 SDK caches tokens per audience + scope. The audience and scope are set once on the `Auth0Provider`, and `loginWithRedirect()` / `getAccessTokenSilently()` are always called without overriding them, so the login and every API call use the same cached token. Keep it that way: passing a different `authorizationParams.scope` to one call would trigger a separate token request.
+- After changing the requested scopes, users with an existing session get a new token (with the new scopes) through silent authentication on their next load. Auth0 skips the consent prompt for first-party applications when the API allows skipping user consent (the default), except on `localhost`, where it always asks once.
 
 If you get 401 loop when getting token:
 

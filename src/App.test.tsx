@@ -74,6 +74,8 @@ describe('Auth0 Integration & Protected Routes', () => {
     renderApp();
 
     expect(mockLoginWithRedirect).toHaveBeenCalledTimes(1);
+    // No per-call authorizationParams: audience and scope come from the Auth0Provider only.
+    expect(mockLoginWithRedirect).toHaveBeenCalledWith();
     expect(screen.queryByText('Printscript')).not.toBeInTheDocument();
   });
 

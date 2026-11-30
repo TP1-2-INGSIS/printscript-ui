@@ -163,6 +163,14 @@ export const TabPanel = ({
               <OutputList lines={liveOutput} />
             </Box>
           )}
+          {!data &&
+            runStatus === 'idle' &&
+            testData?.lastStatus === 'FAILED' &&
+            testData.lastError && (
+              <Alert severity="error" data-testid="test-last-error">
+                {testData.lastError}
+              </Alert>
+            )}
           {runError && <Alert severity="error">{runError}</Alert>}
           {data && (
             <Box display="flex" flexDirection="column" gap={1} data-testid="test-result">

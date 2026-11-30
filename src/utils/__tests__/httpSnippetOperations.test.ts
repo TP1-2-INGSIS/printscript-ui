@@ -64,6 +64,8 @@ describe('HttpSnippetOperations - Phase 1: CRUD Operations', () => {
     const result = await operations.listSnippetDescriptors(0, 10, 'Hello');
 
     expect(capturedAuth).toBe(`Bearer ${FAKE_TOKEN}`);
+    // getAccessTokenSilently is called without options: same audience + scope as the login.
+    expect(tokenProvider).toHaveBeenCalledWith();
     expect(capturedUrl).toContain('page=0');
     expect(capturedUrl).toContain('size=10');
     expect(capturedUrl).toContain('name=Hello');
@@ -757,6 +759,66 @@ describe('HttpSnippetOperations - Phase 1: CRUD Operations', () => {
     );
     const tests = await operations.getTestCases('s9');
     expect(tests.map((t) => t.lastStatus)).toEqual(['PENDING', 'FAILED', 'NOT_RUN', 'NOT_RUN']);
+  });
+
+  it('keeps the reason of FAILED lint and test runs (e.g. an execution timeout)', async () => {
+    server.use(
+      http.get(`${BASE_URL}/snippets/s10`, () =>
+        HttpResponse.json({
+          id: 's10',
+          name: 'loop',
+          language: 'printscript',
+          version: '1.1',
+          content: 'while (true) {}',
+          ownerId: 'me',
+          lintStatus: 'FAILED',
+          lintViolations: [],
+          lintError: 'Tiempo de ejecución agotado (10 s)',
+        }),
+      ),
+      http.get(`${BASE_URL}/snippets/s10/tests`, () =>
+        HttpResponse.json([
+          {
+            id: 'a',
+            name: 'a',
+            lastStatus: 'FAILED',
+            lastError: 'Tiempo de ejecución agotado (10 s)',
+          },
+          { id: 'b', name: 'b', lastStatus: 'PASSED', lastError: null },
+        ]),
+      ),
+    );
+    const snippet = await operations.getSnippetById('s10');
+    expect(snippet?.compliance).toBe('failed');
+    expect(snippet?.lintError).toBe('Tiempo de ejecución agotado (10 s)');
+    const tests = await operations.getTestCases('s10');
+    expect(tests.map((t) => t.lastError)).toEqual([
+      'Tiempo de ejecución agotado (10 s)',
+      undefined,
+    ]);
+  });
+
+  it('surfaces the message and code of an execution timeout 422', async () => {
+    server.use(
+      http.post(`${BASE_URL}/snippets/format`, () =>
+        HttpResponse.json(
+          {
+            error: 'EXECUTION_TIMEOUT',
+            message: 'Tiempo de ejecución agotado (10 s)',
+            details: [],
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    await expect(
+      operations.formatSnippet({ content: 'x', language: 'printscript', version: '1.1' }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: 'EXECUTION_TIMEOUT',
+      message: 'Tiempo de ejecución agotado (10 s)',
+      details: [],
+    });
   });
 
   it('maps role to the snippet and sends metadata fields on update', async () => {

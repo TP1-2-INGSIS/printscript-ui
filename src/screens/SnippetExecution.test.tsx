@@ -64,6 +64,8 @@ describe('SnippetExecution', () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(FakeWebSocket.instances[0].url).toMatch(/\/snippets\/s1\/run\?access_token=tok$/);
     expect(FakeWebSocket.instances[0].url).toMatch(/^wss?:\/\//);
+    // Same audience + scope as the login (provider defaults), so the cached token is reused.
+    expect(getToken).toHaveBeenCalledWith();
   });
 
   it('appends outputs and enables input only after input-request', async () => {
@@ -92,6 +94,16 @@ describe('SnippetExecution', () => {
     act(() => ws.receive({ type: 'error', message: 'boom', line: 3, column: 4 }));
     expect(screen.getByText('boom (line 3, col 4)')).toBeTruthy();
     expect(ws.closed).toBe(true);
+  });
+
+  it('shows the execution timeout message sent by the backend', async () => {
+    const { ref } = setup();
+    await run(ref);
+    const ws = FakeWebSocket.instances[0];
+    act(() => ws.open());
+    act(() => ws.receive({ type: 'error', message: 'Tiempo de ejecución agotado (10 s)' }));
+    expect(screen.getByText('Tiempo de ejecución agotado (10 s)')).toBeTruthy();
+    expect(screen.queryByText('Execution finished')).toBeNull();
   });
 
   it('stop sends stop and closes', async () => {

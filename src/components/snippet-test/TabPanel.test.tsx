@@ -88,6 +88,22 @@ describe('TabPanel', () => {
     expect(screen.getByText('runner down')).toBeTruthy();
   });
 
+  it('shows why the last automatic run failed until the test is run again', async () => {
+    const failed: TestCase = {
+      ...test,
+      lastStatus: 'FAILED',
+      lastError: 'Tiempo de ejecución agotado (10 s)',
+    };
+    render(<TabPanel index={0} value={0} snippetId="s1" test={failed} setTestCase={vi.fn()} />);
+    expect(screen.getByTestId('test-last-error').textContent).toBe(
+      'Tiempo de ejecución agotado (10 s)',
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /test/i }));
+    });
+    expect(screen.queryByTestId('test-last-error')).toBeNull();
+  });
+
   it('hides save/remove and disables fields when read only, but keeps Test', () => {
     render(
       <TabPanel
