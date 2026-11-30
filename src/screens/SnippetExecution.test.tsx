@@ -96,6 +96,16 @@ describe('SnippetExecution', () => {
     expect(ws.closed).toBe(true);
   });
 
+  it('shows the execution timeout message sent by the backend', async () => {
+    const { ref } = setup();
+    await run(ref);
+    const ws = FakeWebSocket.instances[0];
+    act(() => ws.open());
+    act(() => ws.receive({ type: 'error', message: 'Tiempo de ejecución agotado (10 s)' }));
+    expect(screen.getByText('Tiempo de ejecución agotado (10 s)')).toBeTruthy();
+    expect(screen.queryByText('Execution finished')).toBeNull();
+  });
+
   it('stop sends stop and closes', async () => {
     const { ref } = setup();
     await run(ref);

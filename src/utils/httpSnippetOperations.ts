@@ -45,6 +45,8 @@ export const BackendSnippetDetailSchema = BackendSnippetSummarySchema.extend({
     .nullable()
     .optional(),
   sharedWith: z.array(z.string()).nullable().optional(),
+  /** Why the last lint task FAILED (e.g. an execution timeout), when snippet-service reports it. */
+  lintError: z.string().nullish(),
   createdAt: z.string().optional(),
 });
 
@@ -89,6 +91,8 @@ export const BackendTestViewSchema = z.object({
   inputs: z.array(z.string()).optional().default([]),
   expectedOutputs: z.array(z.string()).optional().default([]),
   lastStatus: z.string().optional().default('NOT_RUN'),
+  /** Why the last automatic run FAILED to execute (e.g. a timeout), when snippet-service reports it. */
+  lastError: z.string().nullish(),
 });
 
 export type BackendTestView = z.infer<typeof BackendTestViewSchema>;
@@ -116,6 +120,7 @@ const mapTestView = (view: BackendTestView): TestCase => ({
   input: view.inputs,
   output: view.expectedOutputs,
   lastStatus: parseTestStatus(view.lastStatus),
+  lastError: view.lastError ?? undefined,
 });
 
 const mapLintStatus = (status?: string): ComplianceEnum => {
@@ -163,6 +168,7 @@ const mapDetailToSnippet = (detail: BackendSnippetDetail): Snippet => ({
     line: v.line,
     column: v.column,
   })),
+  lintError: detail.lintError ?? undefined,
 });
 
 const mapConfigToRules = (config: Record<string, unknown>): Rule[] => {

@@ -83,6 +83,14 @@ To type-check the specs: `npx tsc -p cypress`.
 
 The `e2e` job in `.github/workflows/ci.yaml` builds the app, serves it with `vite preview` on port 5173 and runs Cypress headless (Chrome). Screenshots and videos are uploaded as artifacts when it fails. It needs the repository (or organization) secrets `CYPRESS_AUTH0_USERNAME`, `CYPRESS_AUTH0_PASSWORD`, `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` and `VITE_AUTH0_AUDIENCE`; when any of them is missing (e.g. PRs from forks) the job is skipped with a `::notice::` instead of failing.
 
+## Backend error messages
+
+The UI shows the backend's own message, so errors such as the execution timeout (`422`, code `EXECUTION_TIMEOUT`, message `Tiempo de ejecución agotado (10 s)`) reach the user verbatim:
+
+- **HTTP** (save, update from file, format, create, edit details): the `message` of the error body `{ error, message, details }`, plus the `details` list (line/column) when present.
+- **WebSocket** (interactive run and test run): the `message` of the `{"type":"error"}` frame, or the `error.message` of a test `result`.
+- **Async results** (`lintStatus` / `lastStatus` = `FAILED`): the snippet detail shows "Linting could not be completed" and the test panel marks the test as failed. The reason is shown too when snippet-service includes it in the optional fields `lintError` (snippet detail) and `lastError` (test view); without them only the status is shown.
+
 ## Auth0
 
 The app uses [@auth0/auth0-react](https://www.npmjs.com/package/@auth0/auth0-react): every route requires a login, and every API call and WebSocket carries the access token. The configuration is read at **build time** (Vite inlines it in the bundle), from a `.env` file locally or from Docker build args in CI:

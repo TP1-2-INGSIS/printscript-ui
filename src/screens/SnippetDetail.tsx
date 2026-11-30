@@ -338,6 +338,14 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
               </Box>
             </Alert>
           )}
+          {snippet?.compliance === 'failed' && (
+            <Alert severity="error" sx={{ mb: 2 }} data-testid="lint-failed">
+              <Typography variant="subtitle2" fontWeight="bold">
+                Linting could not be completed
+              </Typography>
+              {snippet.lintError && <Typography variant="body2">{snippet.lintError}</Typography>}
+            </Alert>
+          )}
           {snippet?.compliance === 'compliant' && (
             <Alert severity="success" sx={{ mb: 2 }}>
               Snippet complies with all linting rules.

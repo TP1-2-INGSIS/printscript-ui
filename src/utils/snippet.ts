@@ -35,6 +35,8 @@ export type Snippet = CreateSnippet & {
   version?: string;
   role?: string;
   lintViolations?: LintViolation[];
+  /** Reason the last lint run failed (compliance 'failed'), if the backend sent one. */
+  lintError?: string;
 } & SnippetStatus;
 
 type SnippetStatus = {
