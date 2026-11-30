@@ -37,8 +37,10 @@ jobs:
       VITE_AUTH0_DOMAIN: ${{ secrets.VITE_AUTH0_DOMAIN }}
       VITE_AUTH0_CLIENT_ID: ${{ secrets.VITE_AUTH0_CLIENT_ID }}
       VITE_AUTH0_AUDIENCE: ${{ secrets.VITE_AUTH0_AUDIENCE }}
-      # Optional repository variable; empty means the default scope (see README).
-      VITE_AUTH0_SCOPE: ${{ vars.VITE_AUTH0_SCOPE }}
+      # Only the OIDC scopes here: Auth0 always asks for consent on localhost when new API scopes
+      # are requested, and cy.login does not click a consent screen. Cypress intercepts the API,
+      # so the e2e build does not need read:snippets / write:snippets in its tokens.
+      VITE_AUTH0_SCOPE: openid profile email
     steps:
       - uses: actions/checkout@v4
 
