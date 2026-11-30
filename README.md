@@ -110,6 +110,21 @@ git push origin v1.1.0
 
 `.github/workflows/release.yml` checks that the tagged commit is on `master`, re-tags the image `:<sha7>` as `:1.1.0` (it fails if `:<sha7>` was never published) and creates the GitHub release with generated notes (categories in `.github/release.yml`).
 
+## Content Security Policy
+
+The edge nginx (snippet-searcher-infra) sends the CSP; this image sends none. What the production bundle needs at runtime (keep this list up to date when adding a CDN, font, image host or iframe):
+
+| Directive     | Value                                        | Why                                                                                                                                                   |
+| ------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `script-src`  | `'self'`                                     | One module script from `/assets/`; `index.html` has no inline scripts and nothing uses `eval`                                                         |
+| `style-src`   | `'self' 'unsafe-inline'`                     | MUI/emotion inject `<style>` tags at runtime (a nonce would need per-request HTML rewriting and an emotion cache with that nonce)                     |
+| `img-src`     | `'self'` + avatar hosts                      | `/vite.svg` and the Auth0 `user.picture`: `s.gravatar.com` (redirects to `cdn.auth0.com`), `*.googleusercontent.com`, `avatars.githubusercontent.com` |
+| `font-src`    | `'self'`                                     | No web fonts (system font stack)                                                                                                                      |
+| `connect-src` | `'self' wss://<host> https://<AUTH0_DOMAIN>` | `fetch` to `/api`, WebSockets `/api/snippets/{id}/run` and `.../tests/{id}/run`, Auth0 `/oauth/token`                                                 |
+| `frame-src`   | `https://<AUTH0_DOMAIN>`                     | Silent authentication: hidden iframe to `/authorize?prompt=none` (`response_mode=web_message`; no refresh tokens are used)                            |
+
+The redirects to `/authorize` and `/v2/logout` are top-level navigations (not restricted by CSP). No web workers, `blob:` scripts or `data:` URIs are used (the Auth0 SDK only starts a `blob:` worker with `useRefreshTokens`, which is off). The app must never be framed: `frame-ancestors 'none'` and `X-Frame-Options: DENY` are safe (the silent-auth iframe is Auth0's page, framed by the app, not the other way around). zod probes `new Function('')` once to decide whether to use its JIT; under a CSP without `'unsafe-eval'` that logs one violation and zod falls back to its interpreter.
+
 ## Backend error messages
 
 The UI shows the backend's own message, so errors such as the execution timeout (`422`, code `EXECUTION_TIMEOUT`, message `Tiempo de ejecución agotado (10 s)`) reach the user verbatim:
