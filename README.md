@@ -83,6 +83,33 @@ To type-check the specs: `npx tsc -p cypress`.
 
 The `e2e` job in `.github/workflows/ci.yaml` builds the app, serves it with `vite preview` on port 5173 and runs Cypress headless (Chrome). Screenshots and videos are uploaded as artifacts when it fails. It needs the repository (or organization) secrets `CYPRESS_AUTH0_USERNAME`, `CYPRESS_AUTH0_PASSWORD`, `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID` and `VITE_AUTH0_AUDIENCE`; when any of them is missing (e.g. PRs from forks) the job is skipped with a `::notice::` instead of failing.
 
+## Delivery and releases
+
+Images are published to `ghcr.io/tp1-2-ingsis/printscript-ui` by the `docker` job of `.github/workflows/ci.yaml` (build once, deploy many):
+
+1. **PRs target `dev`.** A push to `dev` runs the tests, builds `:dev-<sha7>` and `:dev`, and deploys `:dev-<sha7>` to the dev VM.
+2. **Promotion to prod = fast-forward `master` to `dev`**, so the commit SHA is the same one that was tested in dev:
+
+   ```bash
+   git fetch origin
+   git push origin origin/dev:master   # rejected if it is not a fast-forward
+   ```
+
+   The `master` pipeline runs the tests again, re-tags the existing `:dev-<sha7>` as `:<sha7>` and `:latest` **without rebuilding**, and deploys `:<sha7>` to prod. If `:dev-<sha7>` does not exist (a hotfix committed straight to `master`), it emits a warning and builds the image as before. A GitHub PR merge (merge, squash or rebase) creates a new commit, so it always rebuilds; use the fast-forward push above.
+
+3. **Deploy:** `docker service update --detach=false` waits until Swarm converges; the job fails with an error if the update fails or the service ends rolled back (`rollback_completed`).
+
+The image is environment-agnostic: dev and master build with the same arguments (the `VITE_AUTH0_*` repository secrets, the optional `VITE_AUTH0_SCOPE` repository variable and `VITE_BACKEND_URL=/api`), and the Auth0 `redirect_uri` and the WebSocket host come from `window.location` at runtime. This relies on dev and prod sharing the same Auth0 tenant, application and API (both origins must be allowed callback, logout and web origins). If prod ever needs different Auth0 values, the dev image can no longer be promoted as is.
+
+**Releases (SemVer):** set `version` in `package.json` (via a PR to `dev`), promote it to `master`, then tag the `master` commit:
+
+```bash
+git tag -a v1.1.0 -m "v1.1.0" <master-commit>
+git push origin v1.1.0
+```
+
+`.github/workflows/release.yml` checks that the tagged commit is on `master`, re-tags the image `:<sha7>` as `:1.1.0` (it fails if `:<sha7>` was never published) and creates the GitHub release with generated notes (categories in `.github/release.yml`).
+
 ## Backend error messages
 
 The UI shows the backend's own message, so errors such as the execution timeout (`422`, code `EXECUTION_TIMEOUT`, message `Tiempo de ejecución agotado (10 s)`) reach the user verbatim:
