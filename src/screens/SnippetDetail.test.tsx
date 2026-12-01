@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SnippetDetail } from './SnippetDetail';
 import { Snippet } from '../utils/snippet';
 import { HttpError } from '../utils/httpSnippetOperations';
@@ -139,5 +139,82 @@ describe('SnippetDetail update from file', () => {
     expect(await screen.findByText('Snippet is not valid')).toBeTruthy();
     expect(screen.getByText(/Line 3, Col 7: Unexpected token/)).toBeTruthy();
     expect(createSnackbar).not.toHaveBeenCalled();
+  });
+});
+
+describe('SnippetDetail refresh after automatic format', () => {
+  const editor = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+  const formatted = (overrides: Partial<Snippet> = {}): Snippet => ({
+    ...snippetWith('OWNER'),
+    content: 'println( 1 );',
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    current = snippetWith('OWNER');
+    createSnackbar.mockReset();
+  });
+
+  it('replaces the editor content when there are no unsaved changes', () => {
+    const { rerender } = render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(editor().value).toBe('println(1);');
+    current = formatted();
+    rerender(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(editor().value).toBe('println( 1 );');
+    expect(createSnackbar).not.toHaveBeenCalled();
+  });
+
+  it('keeps unsaved changes and notifies when the server content changes', () => {
+    const { rerender } = render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    fireEvent.change(editor(), { target: { value: 'println(99);' } });
+    current = formatted();
+    rerender(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(editor().value).toBe('println(99);');
+    expect(createSnackbar).toHaveBeenCalledWith('info', expect.stringContaining('sin guardar'));
+    const save = screen.getByTestId('SaveIcon').closest('button') as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+  });
+
+  it('does not clobber local edits when only the status changes', () => {
+    const { rerender } = render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    fireEvent.change(editor(), { target: { value: 'println(99);' } });
+    current = { ...snippetWith('OWNER'), compliance: 'pending' };
+    rerender(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(editor().value).toBe('println(99);');
+    expect(createSnackbar).not.toHaveBeenCalled();
+  });
+
+  it('disables Save again once the server content equals the editor', () => {
+    const { rerender } = render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    fireEvent.change(editor(), { target: { value: 'println( 1 );' } });
+    const save = () => screen.getByTestId('SaveIcon').closest('button') as HTMLButtonElement;
+    expect(save().disabled).toBe(false);
+    current = formatted();
+    rerender(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(save().disabled).toBe(true);
+    expect(createSnackbar).not.toHaveBeenCalled();
+  });
+
+  it('shows a formatting indicator only while formatStatus is PENDING', () => {
+    current = formatted({ formatStatus: 'PENDING' });
+    const { rerender } = render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(screen.getByTestId('format-pending')).toBeTruthy();
+    act(() => {
+      current = formatted({ formatStatus: 'DONE' });
+    });
+    rerender(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(screen.queryByTestId('format-pending')).toBeNull();
+  });
+
+  it('shows a warning when automatic formatting FAILED', () => {
+    current = formatted({ formatStatus: 'FAILED' });
+    render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(screen.getByTestId('format-failed')).toBeTruthy();
+    expect(screen.queryByTestId('format-pending')).toBeNull();
+  });
+
+  it('treats a missing formatStatus as done', () => {
+    render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(screen.queryByTestId('format-pending')).toBeNull();
   });
 });

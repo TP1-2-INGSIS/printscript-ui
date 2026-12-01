@@ -36,6 +36,7 @@ export type SnippetSummary = {
 
 export type SnippetDetail = SnippetSummary & {
   content: string;
+  formatStatus: 'PENDING' | 'DONE' | 'FAILED';
   description: string | null;
   lintViolations: { rule: string; message: string; line: number; column: number }[];
   sharedWith: string[];
@@ -57,6 +58,7 @@ export const summary = (overrides: Partial<SnippetSummary> = {}): SnippetSummary
 export const detail = (overrides: Partial<SnippetDetail> = {}): SnippetDetail => ({
   ...summary(),
   content: 'let a: number = 5;\nprintln(a);',
+  formatStatus: 'DONE',
   description: 'Prints a number',
   lintViolations: [],
   sharedWith: [],

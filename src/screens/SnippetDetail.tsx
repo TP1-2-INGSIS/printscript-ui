@@ -88,7 +88,7 @@ const DownloadMenuButton = ({ snippet }: { snippet?: Snippet }) => {
         </IconButton>
       </Tooltip>
       <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleClose}>
-        <MenuItem onClick={() => handleDownload(false)}>Download original snippet</MenuItem>
+        <MenuItem onClick={() => handleDownload(false)}>Download snippet</MenuItem>
         <MenuItem onClick={() => handleDownload(true)}>Download formatted snippet</MenuItem>
       </Menu>
     </>
@@ -165,9 +165,31 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
     }
   };
 
+  // Contenido del servidor que el editor mostro por ultima vez; sirve para detectar
+  // cambios sin guardar (code !== serverContentRef) cuando llega un contenido nuevo.
+  const codeRef = useRef(code);
+  codeRef.current = code;
+  const snackbarRef = useRef(createSnackbar);
+  snackbarRef.current = createSnackbar;
+  const serverContentRef = useRef<{ id: string; content: string } | null>(null);
+
   useEffect(() => {
     if (snippet) {
-      setCode(snippet.content);
+      const prev = serverContentRef.current;
+      serverContentRef.current = { id: snippet.id, content: snippet.content };
+      if (!prev || prev.id !== snippet.id) {
+        setCode(snippet.content);
+      } else if (prev.content !== snippet.content) {
+        const current = codeRef.current;
+        if (current === prev.content) {
+          setCode(snippet.content);
+        } else if (current !== snippet.content) {
+          snackbarRef.current(
+            'info',
+            'El snippet se formateó automáticamente. Tus cambios sin guardar se mantienen; si guardás, reemplazan la versión formateada.',
+          );
+        }
+      }
     }
     setUpdateErrors([]);
     setUpdateErrorMessage(null);
@@ -319,6 +341,21 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
           {updateSuccess && (
             <Alert severity="success" sx={{ mb: 2 }} onClose={() => setUpdateSuccess(false)}>
               Snippet changes saved successfully.
+            </Alert>
+          )}
+          {snippet?.formatStatus === 'PENDING' && (
+            <Alert
+              severity="info"
+              icon={<CircularProgress size={16} />}
+              sx={{ mb: 2 }}
+              data-testid="format-pending"
+            >
+              Formateando…
+            </Alert>
+          )}
+          {snippet?.formatStatus === 'FAILED' && (
+            <Alert severity="warning" sx={{ mb: 2 }} data-testid="format-failed">
+              No se pudo formatear automáticamente con tus reglas.
             </Alert>
           )}
           {snippet?.lintViolations && snippet.lintViolations.length > 0 && (
