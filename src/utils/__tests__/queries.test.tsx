@@ -85,6 +85,39 @@ describe('pending polling', () => {
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
+  it('detail polls while formatStatus is PENDING and stops when DONE', async () => {
+    const withFormat = (formatStatus: Snippet['formatStatus']) =>
+      ({ id: '1', compliance: 'compliant', formatStatus }) as Snippet;
+    const spy = vi
+      .spyOn(HttpSnippetOperations.prototype, 'getSnippetById')
+      .mockResolvedValueOnce(withFormat('PENDING'))
+      .mockResolvedValue(withFormat('DONE'));
+    renderHook(() => useGetSnippetById('1'), { wrapper: wrapperFor(client) });
+    await flush(0);
+    await flush(PENDING_REFRESH_MS);
+    expect(spy).toHaveBeenCalledTimes(2);
+    await flush(PENDING_REFRESH_MS * 3);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('detail does not poll when formatStatus is absent', async () => {
+    const spy = vi
+      .spyOn(HttpSnippetOperations.prototype, 'getSnippetById')
+      .mockResolvedValue(snip('compliant'));
+    renderHook(() => useGetSnippetById('1'), { wrapper: wrapperFor(client) });
+    await flush(0);
+    await flush(PENDING_REFRESH_MS * 3);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('format polling also stops on error', () => {
+    const s = { id: '1', compliance: 'compliant', formatStatus: 'PENDING' } as Snippet;
+    expect(pendingRefetchIntervalUnlessError(s, { state: { status: 'error' } })).toBe(false);
+    expect(pendingRefetchIntervalUnlessError(s, { state: { status: 'success' } })).toBe(
+      PENDING_REFRESH_MS,
+    );
+  });
+
   it('test list polls while a test is PENDING and stops afterwards', async () => {
     const spy = vi
       .spyOn(HttpSnippetOperations.prototype, 'getTestCases')

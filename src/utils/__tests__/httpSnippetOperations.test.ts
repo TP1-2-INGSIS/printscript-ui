@@ -593,6 +593,26 @@ describe('HttpSnippetOperations - Phase 1: CRUD Operations', () => {
     expect(res.snippets.map((x) => x.compliance)).toEqual(['pending', 'failed', 'failed']);
   });
 
+  it('getSnippetById maps formatStatus and treats absence as DONE', async () => {
+    const body = (extra: object) => ({
+      id: 'x',
+      name: 'x',
+      language: 'printscript',
+      ownerId: 'u',
+      content: 'c',
+      lintStatus: 'COMPLIANT',
+      ...extra,
+    });
+    server.use(
+      http.get(`${BASE_URL}/snippets/p`, () =>
+        HttpResponse.json(body({ formatStatus: 'PENDING' })),
+      ),
+      http.get(`${BASE_URL}/snippets/o`, () => HttpResponse.json(body({}))),
+    );
+    expect((await operations.getSnippetById('p'))?.formatStatus).toBe('PENDING');
+    expect((await operations.getSnippetById('o'))?.formatStatus).toBe('DONE');
+  });
+
   it('getLintingRules queries /rules/printscript/lint and maps config to Rule[]', async () => {
     server.use(
       http.get(`${BASE_URL}/rules/printscript/lint`, () => {

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   ComplianceEnum,
   CreateSnippet,
+  FormatStatus,
   PaginatedSnippets,
   Snippet,
   UpdateSnippet,
@@ -31,6 +32,7 @@ export type BackendSnippetSummary = z.infer<typeof BackendSnippetSummarySchema>;
 
 export const BackendSnippetDetailSchema = BackendSnippetSummarySchema.extend({
   content: z.string(),
+  formatStatus: z.string().optional(),
   description: z.string().nullable().optional(),
   version: z.string().optional(),
   lintViolations: z
@@ -146,6 +148,18 @@ const mapSummaryToSnippet = (summary: BackendSnippetSummary): Snippet => ({
   role: summary.role,
 });
 
+/** formatStatus ausente (backend viejo) o desconocido se trata como DONE. */
+export const mapFormatStatus = (raw?: string | null): FormatStatus => {
+  switch (raw?.toUpperCase()) {
+    case 'PENDING':
+      return 'PENDING';
+    case 'FAILED':
+      return 'FAILED';
+    default:
+      return 'DONE';
+  }
+};
+
 const mapDetailToSnippet = (detail: BackendSnippetDetail): Snippet => ({
   id: detail.id,
   name: detail.name,
@@ -155,6 +169,7 @@ const mapDetailToSnippet = (detail: BackendSnippetDetail): Snippet => ({
   extension: detail.language === 'printscript' ? 'prs' : detail.language,
   content: detail.content ?? '',
   compliance: mapLintStatus(detail.lintStatus),
+  formatStatus: mapFormatStatus(detail.formatStatus),
   author: detail.ownerId,
   role: detail.role,
   lintViolations: (detail.lintViolations || []).map((v) => ({

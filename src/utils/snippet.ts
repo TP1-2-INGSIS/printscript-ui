@@ -29,12 +29,15 @@ export type LintViolation = {
   column?: number | null;
 };
 
+export type FormatStatus = 'PENDING' | 'DONE' | 'FAILED';
+
 export type Snippet = CreateSnippet & {
   id: string;
   description?: string | null;
   version?: string;
   role?: string;
   lintViolations?: LintViolation[];
+  formatStatus?: FormatStatus;
 } & SnippetStatus;
 
 type SnippetStatus = {
