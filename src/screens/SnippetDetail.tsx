@@ -88,7 +88,7 @@ const DownloadMenuButton = ({ snippet }: { snippet?: Snippet }) => {
         </IconButton>
       </Tooltip>
       <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleClose}>
-        <MenuItem onClick={() => handleDownload(false)}>Download original snippet</MenuItem>
+        <MenuItem onClick={() => handleDownload(false)}>Download snippet</MenuItem>
         <MenuItem onClick={() => handleDownload(true)}>Download formatted snippet</MenuItem>
       </Menu>
     </>
@@ -186,7 +186,7 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
         } else if (current !== snippet.content) {
           snackbarRef.current(
             'info',
-            'El snippet se actualizó (formateo automático). Tus cambios sin guardar se mantienen.',
+            'El snippet se formateó automáticamente. Tus cambios sin guardar se mantienen; si guardás, reemplazan la versión formateada.',
           );
         }
       }
@@ -351,6 +351,11 @@ export const SnippetDetail = (props: SnippetDetailProps) => {
               data-testid="format-pending"
             >
               Formateando…
+            </Alert>
+          )}
+          {snippet?.formatStatus === 'FAILED' && (
+            <Alert severity="warning" sx={{ mb: 2 }} data-testid="format-failed">
+              No se pudo formatear automáticamente con tus reglas.
             </Alert>
           )}
           {snippet?.lintViolations && snippet.lintViolations.length > 0 && (

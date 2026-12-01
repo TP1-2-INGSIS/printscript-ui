@@ -206,6 +206,13 @@ describe('SnippetDetail refresh after automatic format', () => {
     expect(screen.queryByTestId('format-pending')).toBeNull();
   });
 
+  it('shows a warning when automatic formatting FAILED', () => {
+    current = formatted({ formatStatus: 'FAILED' });
+    render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
+    expect(screen.getByTestId('format-failed')).toBeTruthy();
+    expect(screen.queryByTestId('format-pending')).toBeNull();
+  });
+
   it('treats a missing formatStatus as done', () => {
     render(<SnippetDetail id="s1" handleCloseModal={vi.fn()} />);
     expect(screen.queryByTestId('format-pending')).toBeNull();
