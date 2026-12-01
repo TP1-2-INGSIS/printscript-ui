@@ -95,6 +95,7 @@ const HomeScreen = () => {
 
   return (
     <>
+      <h1>HOLA TOMI</h1>
       <SnippetTable
         loading={isLoading}
         handleClickSnippet={setSnippetId}
